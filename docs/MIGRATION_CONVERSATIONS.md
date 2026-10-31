@@ -10135,7 +10135,7 @@ called `loadMetaRequest({ url })` with no field mapping, so `.text` and `.id` re
 - `IntelligentUI/src/pages/logistics/purchaseRequest/PurchaseRequestEditController.tsx`:
   - Added import: `USE_CASE as DocumentItemMultiSelectFactory_USE_CASE` from `@/components/doc/DocItemMultiSelectConstants`
   - Ported `mergePurchaseBatch` from legacy `PurchaseRequestEditor.js` as arrow method:
-    - `vm.$refs.multiSelectFactory.initBatchSelection(...)` → `this.extraDeps.multiSelectFactory?.initBatchSelection(...)`
+    - `vm.$refs.multiSelectFactory.initBatchSelection(...)` → `this.deps.multiSelectFactory?.initBatchSelection(...)`
     - `vm.content.purchaseRequestUIModel.uuid` → `this.getBaseUUID()`
     - `DocumentItemMultiSelectFactory.USE_CASE.MERGE_DOC` → `DocumentItemMultiSelectFactory_USE_CASE.MERGE_DOC`
     - URL `'../purchaseRequest/searchModuleService.html'` → `'purchaseRequest/searchModuleService'`
@@ -10154,3 +10154,1984 @@ called `loadMetaRequest({ url })` with no field mapping, so `.text` and `.id` re
 #### Files modified
 - `migrationTools/EditorControllerMigrator.java` — `previewMigration` now wraps `getDefaultPageMeta` output in `protected getDefaultPageMeta(): PageMeta { return ...; }` and `getActionCodeMatrix` output in `getActionCodeMatrix() { return ...; }` declarations
 - `migrationTools/ListControllerMigrator.java` — `previewMigration` now wraps `searchContent` output in `readonly searchContent: Record<string, unknown> = ...;` and `getDefaultPageMeta` output in `protected getDefaultPageMeta(): PageMeta { return ...; }` declarations
+
+### Update — newModuleService for PROCESSMODE_NEW (2026-09-03)
+
+#### Files modified
+- `work2/IntelligentUI/src/services/ServiceManager.ts` — added `newDocument<T>(baseUUID?)` static method: POST `{rootNodeInstId}/newModuleService`, mirrors legacy `ServiceUiController.newModuleService` / `newModuleServiceURL`
+- `work2/IntelligentUI/src/composables/useServiceEntityEditController.ts` — added `newModule?` field to `ServiceEntityEditControllerConfig`; `loading` now starts `true` in PROCESSMODE_NEW when `newModule` is provided; added NEW-mode `useEffect` branch that fetches the blank model and calls `onLoaded` atomically before clearing `loading`
+- `work2/IntelligentUI/src/composables/useDocumentEditController.ts` — added `newModule?` field to `DocumentEditControllerConfig` (with legacy mapping comment); threaded it through to `useServiceEntityEditController`
+- `work2/IntelligentUI/src/controllers/ServiceEditController.ts` — `buildInitialValues()`: in PROCESSMODE_NEW, reads from `loadModule()` first (populated by hook when `newModule` was provided), applying date conversion; falls back to `buildCreateDefaults()` only when no backend fetch was configured
+
+### Update — Remove redundant loadModule overrides (2026-09-03)
+
+#### Files modified
+- `work2/IntelligentUI/src/controllers/ServiceEditController.ts` — base `loadModule()` changed from returning `deps.serviceUIModel` only in PROCESSMODE_EDIT to returning it unconditionally (covers NEW mode when hook fetches via newModuleService); `buildInitialValues()` NEW branch wrapped in explicit `if (this.processMode === PROCESSMODE_NEW)` guard with comment pointing to where the API is called
+- `work2/IntelligentUI/src/pages/platform/standardMaterialUnit/StandardMaterialUnitEditController.tsx` — removed redundant `loadModule()` override and `PROCESSMODE_EDIT` import
+- `work2/IntelligentUI/src/pages/platform/material/MaterialEditController.tsx` — same
+- `work2/IntelligentUI/src/pages/logistics/warehouseStore/WarehouseStoreEditController.tsx` — same
+- `work2/IntelligentUI/src/pages/logistics/purchaseRequest/PurchaseRequestEditController.tsx` — same
+- `work2/IntelligentUI/src/pages/logistics/inquiry/InquiryEditController.tsx` — same
+- `work2/IntelligentUI/src/pages/logistics/inboundDelivery/InboundDeliveryEditController.tsx` — same
+- `work2/IntelligentUI/src/pages/logistics/purchaseContract/PurchaseContractEditController.tsx` — same
+- `work2/IntelligentUI/src/pages/logistics/outboundDelivery/OutboundDeliveryEditController.tsx` — same
+
+### Update — Remove buildCreateDefaults (2026-09-03)
+
+#### Files modified
+- `work2/IntelligentUI/src/controllers/ServiceEditController.ts` — removed `buildCreateDefaults()` method; `buildInitialValues()` NEW branch now throws with a descriptive error if no `serviceUIModel` loaded; updated doc-comments to remove all references to `buildCreateDefaults`
+- `work2/IntelligentUI/src/composables/useServiceEntityEditController.ts` — updated `newModule` doc-comment: removed `buildCreateDefaults` reference
+- `work2/IntelligentUI/src/composables/useDocumentEditController.ts` — same
+- `work2/IntelligentUI/src/pages/platform/standardMaterialUnit/StandardMaterialUnitEditController.tsx` — removed `buildCreateDefaults()` override
+- `work2/IntelligentUI/src/pages/platform/material/MaterialEditController.tsx` — same
+- `work2/IntelligentUI/src/pages/logistics/warehouseStore/WarehouseStoreEditController.tsx` — same
+- `work2/IntelligentUI/src/pages/logistics/purchaseRequest/PurchaseRequestEditController.tsx` — same
+- `work2/IntelligentUI/src/pages/logistics/inquiry/InquiryEditController.tsx` — same
+- `work2/IntelligentUI/src/pages/logistics/purchaseContract/PurchaseContractEditController.tsx` — removed `buildCreateDefaults()` override + removed now-unused `generateContractNo` import
+- `work2/IntelligentUI/src/pages/logistics/inboundDelivery/InboundDeliveryEditController.tsx` — removed `buildCreateDefaults()` override
+- `work2/IntelligentUI/src/pages/logistics/outboundDelivery/OutboundDeliveryEditController.tsx` — same
+
+### Update — TItem generic propagation for setItemDataSource type fix (2026-09-07)
+
+**Root cause:** `ServiceEditControllerDeps.setItemDataSource` was typed as `Dispatch<SetStateAction<unknown[]>>` (wide), but `useDocumentEditController` creates state with `useState<TItem[]>()` (concrete). `Dispatch<SetStateAction<T>>` is contravariant in `T`, so TypeScript rejects assigning a concrete setter where a wide one is expected.
+
+**Fix:** Introduced `TItem` generic parameter throughout the controller class hierarchy so the setter types align end-to-end.
+
+**Files modified:**
+- `src/controllers/ServiceEditController.ts` — made `ServiceEditControllerDeps<TItem = unknown>` generic; `itemDataSource: TItem[]`, `setItemDataSource: Dispatch<SetStateAction<TItem[]>>`; made `ServiceEditController<TRecord, TForm, TItem = unknown>` generic; removed unused `ServiceUIModel` import; changed `serviceUIModel` to `unknown`
+- `src/controllers/DocumentEditController.ts` — made `DocumentEditControllerDeps<TItem = unknown>` and `DocumentEditController<TRecord, TForm, TItem = unknown>` generic; updated internal `getItemDataSource`/`setItemDataSource`/`itemDataSource`/`onItemValuesChange`/`addNewItem` to use `TItem`
+- `src/composables/useDocumentEditController.ts` — imported `DocumentEditControllerDeps`; collapsed `DocumentEditControllerHookDeps<TServiceUIModel, TItem>` to extend `DocumentEditControllerDeps<TItem>` (removing duplicate field declarations)
+- `src/pages/logistics/purchaseContract/PurchaseContractEditController.tsx` — bound `TItem = PurchaseContractMaterialItemServiceUIModel`
+- `src/pages/logistics/inboundDelivery/InboundDeliveryEditController.tsx` — bound `TItem = InboundItemServiceUIModel`
+- `src/pages/logistics/inquiry/InquiryEditController.tsx` — bound `TItem = InquiryMaterialItemServiceUIModel`
+- `src/pages/logistics/outboundDelivery/OutboundDeliveryEditController.tsx` — bound `TItem = OutboundItemServiceUIModel`
+- `src/pages/logistics/purchaseRequest/PurchaseRequestEditController.tsx` — bound `TItem = PurchaseRequestMaterialItemServiceUIModel`
+- `src/pages/logistics/warehouseStore/WarehouseStoreEditController.tsx` — bound `TItem = WarehouseStoreItemServiceUIModel`
+- `src/pages/platform/material/MaterialEditController.tsx` — cleaned up `MaterialEditControllerDeps` (removed redundant old-named fields); bound `TItem = MaterialUnitServiceUIModel`; removed private `extraDeps` shadow; fixed `handleDeleteItem` to `async`; fixed `onItemValuesChange` signature
+
+---
+
+### Update — Global EditPanelConfig TController type parameter (2026-09-11)
+
+**Files modified:**
+- `src/components/page/EditPanel.tsx` — added optional second type parameter `TController extends EditPanelController = EditPanelController` to `EditPanelConfig<TServiceUIModel, TController>`. `buildController` now returns `TController` (covariant); `loadModule` parameter remains typed as base `EditPanelController` to preserve assignability. No runtime changes.
+- `src/pages/logistics/purchaseContract/PurchaseContractMaterialItemPanel.tsx` — updated `const config` to `EditPanelConfig<PurchaseContractMaterialItemServiceUIModel, PurchaseContractMaterialItemController>`
+- `src/pages/logistics/purchaseRequest/PurchaseRequestMaterialItemPanel.tsx` — updated `const config` to `EditPanelConfig<PurchaseRequestMaterialItemServiceUIModel, PurchaseRequestMaterialItemController>`
+- `src/pages/logistics/inquiry/InquiryMaterialItemPanel.tsx` — updated `const config` to `EditPanelConfig<InquiryMaterialItemServiceUIModel, InquiryMaterialItemController>`
+- `src/pages/logistics/inboundDelivery/InboundItemPanel.tsx` — updated `const config` to `EditPanelConfig<InboundItemServiceUIModel, InboundItemController>`
+- `src/pages/logistics/outboundDelivery/OutboundItemPanel.tsx` — updated `const config` to `EditPanelConfig<OutboundItemServiceUIModel, OutboundItemController>`
+- `src/pages/logistics/warehouseStore/WarehouseStoreItemPanel.tsx` — updated `const config` to `EditPanelConfig<WarehouseStoreItemServiceUIModel, WarehouseStoreItemController>`
+
+---
+
+### Update — getBasePath() migrated to ServiceManager static (2026-09-15)
+
+**Files modified:**
+- `src/services/ServiceManager.ts` — added `static getBasePath(): string` with throw guard as default
+- `src/services/logistics/PurchaseContractManager.ts` — added `static override getBasePath(): string { return '/logistics/purchaseContract'; }`
+- `src/services/logistics/PurchaseRequestManager.ts` — added `static override getBasePath(): string { return '/logistics/purchaseRequest'; }`
+- `src/services/logistics/InquiryManager.ts` — added `static override getBasePath(): string { return '/logistics/inquiry'; }`
+- `src/services/logistics/WarehouseStoreManager.ts` — added `static override getBasePath(): string { return '/logistics/warehouseStore'; }`
+- `src/services/logistics/InboundDeliveryManager.ts` — added `static override getBasePath(): string { return '/logistics/inboundDelivery'; }`
+- `src/services/logistics/OutboundDeliveryManager.ts` — added `static override getBasePath(): string { return '/logistics/outboundDelivery'; }`
+- `src/services/platform/MaterialManager.ts` — added `static override getBasePath(): string { return '/platform/material'; }`
+- `src/services/platform/StandardMaterialUnitManager.ts` — added `static override getBasePath(): string { return '/platform/standardMaterialUnit'; }`
+- `src/controllers/ServiceBaseController.ts` — added `abstract getUIModelSubPath(): string | undefined`; added concrete `getBasePath(): string` delegating to `getServiceManager()?.getBasePath() ?? ''`
+- `src/controllers/ServiceEditController.ts` — removed `protected abstract getBasePath(): string`
+- `src/controllers/ServiceListController.ts` — removed `abstract getBasePath(): string`; default `getTableConfig()` uses `getRootNodeInstId()` for i18n key; default `getRowId()` uses `fetchObjValueByPath` with `getUIModelSubPath()`; added `protected searchContent` base property; default `getSearchContent()` returns `this.searchContent`
+- `src/controllers/DocItemEditController.ts` — changed `protected getBasePath()` → `getBasePath()` (public) to match base visibility
+- `src/pages/logistics/purchaseContract/PurchaseContractListController.tsx` — removed `getRowId`, `getSearchContent`, constructor, `getTableConfig`, `getBasePath` overrides; removed orphaned imports
+- `src/pages/logistics/purchaseRequest/PurchaseRequestListController.tsx` — same removals
+- `src/pages/logistics/inquiry/InquiryListController.tsx` — same removals
+- `src/pages/logistics/warehouseStore/WarehouseStoreListController.tsx` — same removals
+- `src/pages/logistics/inboundDelivery/InboundDeliveryListController.tsx` — same removals
+- `src/pages/logistics/outboundDelivery/OutboundDeliveryListController.tsx` — same removals
+- `src/pages/platform/material/MaterialListController.tsx` — same removals
+- `src/pages/platform/standardMaterialUnit/StandardMaterialUnitListController.tsx` — same removals
+- `src/pages/logistics/purchaseContract/PurchaseContractEditController.tsx` — removed `getBasePath()` override
+- `src/pages/logistics/purchaseRequest/PurchaseRequestEditController.tsx` — removed `getBasePath()` override
+- `src/pages/logistics/inquiry/InquiryEditController.tsx` — removed `getBasePath()` override
+- `src/pages/logistics/warehouseStore/WarehouseStoreEditController.tsx` — removed `getBasePath()` override
+- `src/pages/logistics/inboundDelivery/InboundDeliveryEditController.tsx` — removed `getBasePath()` override
+- `src/pages/logistics/outboundDelivery/OutboundDeliveryEditController.tsx` — removed `getBasePath()` override
+- `src/pages/platform/material/MaterialEditController.tsx` — removed `getBasePath()` override
+- `src/pages/platform/standardMaterialUnit/StandardMaterialUnitEditController.tsx` — removed `getBasePath()` override
+- `test/components/editPageShell.test.tsx` — changed `protected getBasePath()` → `getBasePath()` in TestController to match base visibility
+
+---
+
+### Update — Fix stale itemDataSource in document editor item table (2026-09-16)
+
+**Root cause:** In `useDocumentEditController`, `onLoaded` called `setDocItemDataSource(items)` and `setLoading(false)` in the same React 18 batch. The controller was constructed from the closure value of `docItemDataSource`, which was still `[]` on that render because the `useState` update hadn't been applied yet. The items table received an empty `dataSource`.
+
+**Fix:**
+- `src/composables/useDocumentEditController.ts` — added `extraDepsRef` (`useRef`) that holds a stable mutable deps object. `onLoaded` now writes loaded items directly to `extraDepsRef.current.itemDataSource` before calling `setDocItemDataSource`, so the ref is up-to-date when `buildController` runs in the same batch. Per-render update lines (after `useMemo`) keep `itemEditableKeys`, `actionCodeList`, etc. current for subsequent renders.
+
+---
+
+### Update — Fix empty items table: missing dataSource/setDataSource/editableKeys getters (2026-09-17)
+
+**Root cause:** `AsyncEmbeddedListSection` reads `c.dataSource`, `c.setDataSource`, `c.editableKeys`, `c.setEditableKeys` from the controller (matching the `ItemsTableController` interface). `DocumentEditController` only exposed `itemDataSource`, `itemEditableKeys`, `setItemEditableKeys` — the differently-named variants. So `c.dataSource` was always `undefined`, giving the `EditableProTable` an empty value regardless of what was loaded.
+
+**Fix:**
+- `src/controllers/DocumentEditController.ts` — added four getter aliases: `get dataSource()`, `get setDataSource()`, `get editableKeys()`, `get setEditableKeys()`, each delegating to the corresponding `extraDeps` field.
+
+---
+
+### Update — Introduce dedicated itemsTable delegate object on DocumentEditController (2026-09-17)
+
+**Problem:** `buildAsyncPageMeta()` was setting `itemsTable: this`, equating the full controller with the focused `ItemsTableController` interface. This was semantically wrong — the controller is a large object; `itemsTable` should be a small focused surface.
+
+**Fix:**
+- `src/controllers/DocumentEditController.ts` — added `readonly itemsTable: ItemsTableController` built in the constructor. Uses property getters (`get dataSource()` etc.) delegating to `extraDeps` so values are always current. Delegates `addNewItem`, `onItemValuesChange`, `handleDeleteItem`, `navigateToItem`, `loadModuleByUUID` to `this`. Added default `navigateToItem()` derived from `getBasePath()` + `getItemNodeInstId()`. Added protected `loadModuleByUUID()` default no-op. Removed the four flat getter aliases (`get dataSource`, `get setDataSource`, `get editableKeys`, `get setEditableKeys`) that were the prior workaround. Added import of `ItemsTableController`.
+- `src/controllers/ServiceEditController.ts` — changed `itemsTable: this as unknown` → `itemsTable: (this as unknown as { itemsTable?: ItemsTableController }).itemsTable`. Added `ItemsTableController` to import. Controllers without `itemsTable` (plain `ServiceEditController` subclasses) now correctly produce `undefined` for this key.
+
+---
+
+### Update — Move itemsTable/item-actions up to ServiceEditController; eliminate extraDeps (2026-09-17)
+
+**Changes:**
+
+- `src/controllers/ServiceEditController.ts`
+  - Added `actionCodeList` and `multiSelectFactory` to `ServiceEditControllerDeps` (previously only on `DocumentEditControllerDeps`). The two `(this.deps as any).actionCodeList` casts are now typed reads.
+  - Added `readonly itemsTable: ItemsTableController` built in the constructor — delegates state getters to `this.deps`, actions to `this`. Any `ServiceEditController` subclass now has an `itemsTable`; for entities with no sub-list `dataSource` is always `[]`.
+  - Added default implementations of `addNewItem`, `handleDeleteItem`, `navigateToItem`, `loadModuleByUUID`, `onItemValuesChange` — concrete no-ops / defaults that subclasses override.
+  - Changed `itemsTable: this as unknown` in `buildAsyncPageMeta()` → `itemsTable: this.itemsTable`.
+
+- `src/controllers/DocumentEditController.ts`
+  - `DocumentEditControllerDeps` is now a plain type alias for `ServiceEditControllerDeps` (identical shape).
+  - Removed `extraDeps` field, `itemsTable` property, constructor, `getItemDataSource`/`setItemDataSource` helpers, `onItemValuesChange`, item getter aliases, `navigateToItem`, `loadModuleByUUID`, `addNewItem`, `handleDeleteItem` — all moved to `ServiceEditController`.
+  - Class now contains only document-workflow concerns: `getActionCodeMapURL`, `executeDocActionAPI`, `initDocumentStepTutorial`, `getActionNodeLabelObj`, `postUpdateUIModel`.
+
+- All domain edit controllers (`PurchaseContractEditController`, `PurchaseRequestEditController`, `InquiryEditController`, `WarehouseStoreEditController`, `InboundDeliveryEditController`, `OutboundDeliveryEditController`, `MaterialEditController`)
+  - `this.extraDeps.itemDataSource` → `this.deps.itemDataSource`
+  - `this.extraDeps.setItemDataSource` → `this.deps.setItemDataSource`
+  - `this.extraDeps.multiSelectFactory` → `this.deps.multiSelectFactory`
+
+---
+
+### Update — Fix empty form fields and missing breadcrumb on item-level edit pages (2026-09-18)
+
+**Root causes (two separate bugs):**
+
+1. **Empty form fields**: `DocItemEditController.getUIModelSubPath()` was calling `getItemNodeInstId()` (e.g. `'purchaseContractMaterialItem'`) instead of `getItemNodeSubPath()` (e.g. `'purchaseContractMaterialItemUIModel'`). The form's `parentContentPath` on all item sections uses this method, so all field paths resolved to the wrong key — `values.purchaseContractMaterialItem.fieldName` instead of `values.purchaseContractMaterialItemUIModel.fieldName`. `ProForm` found nothing and rendered empty fields.
+   Additionally, `getParentUUID()` in `ServiceEditController` also calls `getUIModelSubPath()` to resolve the parent uuid — so it was also returning `undefined`, which caused the second bug.
+   Also: identity and pricing sections in all 6 item controllers were missing `parentContentPath` entirely on some sections.
+
+2. **Missing breadcrumb**: `AsyncEditorPage` reads `itemUuid` from `pageMeta.parentContent?.uuid`. For item controllers, `parentContent` is the full service model wrapper (e.g. `PurchaseContractMaterialItemServiceUIModel`). The wrapper's top-level `uuid` is not the item uuid — the real uuid is nested at `wrapper.purchaseContractMaterialItemUIModel.uuid`. So `itemUuid` was `undefined`, causing `PageHeaderBreadcrumb.useEffect` to bail immediately (`if (!uuid) { setModels([]); return; }`).
+
+**Fixes:**
+
+- `src/controllers/DocItemEditController.ts`
+  - `getUIModelSubPath()`: changed `getItemNodeInstId()` → `getItemNodeSubPath()`. This fixes both form field paths AND `getParentUUID()` (and therefore `baseUUID` in breadcrumb).
+  - `buildAsyncPageMeta()`: now also injects `itemUUID: this.getBaseUUID()` alongside `baseUUID`, so `AsyncEditorPage` can find the item uuid without relying on the wrapper's top-level `uuid`.
+
+- `src/components/page/AsyncEditorPage.tsx`
+  - `itemUuid` resolution: changed `parentContent?.uuid` → `pageMeta?.itemUUID ?? parentContent?.uuid`. Reads the explicit `itemUUID` injected by `DocItemEditController` first, falling back to the prior path for root document editors.
+
+- `src/pages/logistics/purchaseContract/PurchaseContractMaterialItemController.tsx`
+  - Added `parentContentPath: this.getUIModelSubPath()` to identity section (was missing).
+  - Added `parentContentPath: this.getUIModelSubPath()` to pricing section (was missing).
+
+- `src/pages/logistics/inquiry/InquiryMaterialItemController.tsx`
+  - Added `parentContentPath: this.getUIModelSubPath()` to identity section.
+  - Added `parentContentPath: this.getUIModelSubPath()` to pricing section.
+
+- `src/pages/logistics/purchaseRequest/PurchaseRequestMaterialItemController.tsx`
+  - Added `parentContentPath: this.getUIModelSubPath()` to identity section (previously had it only on DOCFLOW section).
+  - Added `parentContentPath: this.getUIModelSubPath()` to pricing section.
+
+- `src/pages/logistics/inboundDelivery/InboundItemController.tsx`
+  - Added `parentContentPath: this.getUIModelSubPath()` to identity section.
+  - Added `parentContentPath: this.getUIModelSubPath()` to pricing section.
+
+- `src/pages/logistics/outboundDelivery/OutboundItemController.tsx`
+  - Added `parentContentPath: this.getUIModelSubPath()` to identity section.
+  - Added `parentContentPath: this.getUIModelSubPath()` to pricing section.
+
+- `src/pages/logistics/warehouseStore/WarehouseStoreItemController.tsx`
+  - Added `parentContentPath: this.getUIModelSubPath()` to identity section.
+  - Added `parentContentPath: this.getUIModelSubPath()` to pricing section.
+
+### Update — ServiceManagerCopier: legacy-aware generation (2026-10-04)
+
+Rewrote `ServiceManagerCopier.java` to generate `***Manager.ts` files by parsing the
+legacy JS manager rather than doing a naive token-replace from a reference file.
+Also fixed several bugs in the already-generated `PurchaseReturnOrderManager.ts` and
+`InquiryManager.ts` that resulted from the old approach.
+
+#### Files modified
+
+- `migrationTools/ServiceManagerCopier.java`  
+  Complete rewrite: now locates the legacy `***Manager.js`, parses `DOC_ACTION_CODE`,
+  `getStatusIconArray`, `getDefaultDocFlowFieldConfigure`, `getDocumentPopoverContent`
+  reference dates and extra fields, and `getI18nPath`. Generates a TS file from a
+  typed template rather than substituting tokens in a copy of InquiryManager.ts.
+  Backward-compat overload retained for callers without `legacyUIProjectUrl`.
+
+- `src/services/logistics/PurchaseReturnOrderManager.ts`  
+  Fixed bugs introduced by the old copier:
+  - `DOC_ACTION_CODE`: removed spurious `INPROCESS` (absent in legacy)
+  - `getStatusIconArray`: added `PROCESS_DONE` + `ARCHIVED`, removed wrong `INPROCESS` entry
+  - `getDocumentPopoverContent`: corrected `docType` from `INQUIRY` → `PURCHASERETURNORDER`;
+    added `signDate`/`executionDate` reference dates; added `prevProfDocId`/`prevProfDocName` fields
+  - `getDefaultDocFlowFieldConfigure`: added missing `serialId` field (from legacy)
+  - `getStatusLabelMap`: replaced `INPROCESS` with the actual statuses in the icon array
+
+- `src/services/logistics/InquiryManager.ts`  
+  Fixed bugs introduced by the old copier:
+  - `DOC_ACTION_CODE`: removed spurious `INPROCESS` and `DELIVERY_DONE` (absent in legacy)
+  - `getStatusIconArray`: replaced entire body with the correct 7 entries from legacy
+    (INITIAL, APPROVED, SUBMITTED, REVOKE_SUBMIT, REJECT_APPROVAL, DELIVERY_DONE, PROCESS_DONE)
+  - `getDefaultDocFlowFieldConfigure`: added missing `refContractBName` field
+  - `getStatusLabelMap`: aligned with actual icon-array statuses
+
+### Update — Replace hardcoded getStatusLabelMap with backend fetch (2026-10-04)
+
+**Files modified**
+- `src/services/HelpDocumentService.ts` — added `fetchStatusLabelMap(url, fieldKeys)` async utility that fetches a `getStatusMap` endpoint (returns `Array<{id, text}>`) and reshapes it into the `Record<fieldKey, Record<code, label>>` shape for `buildHelpList`
+- `src/services/RightBarPanelService.ts` — widened `InitHelpDocumentSettings.statusLabelMap` type to accept `Promise<Record<...>>` in addition to the plain object; updated `_initHelpDocumentCore` to `Promise.all` both the help-document fetch and the statusLabelMap resolution
+- `src/composables/useDocumentEditRightBar.ts` — widened `DocumentEditRightBarConfig.statusLabelMap` type to match
+- `src/pages/logistics/purchaseReturnOrder/usePurchaseReturnOrderEditController.ts` — replaced `PurchaseReturnOrderManager.getStatusLabelMap()` with `fetchStatusLabelMap(PurchaseReturnOrderManager.getStatusURL(), [...])` and added import
+- `src/pages/logistics/purchaseReturnOrder/usePurchaseReturnMaterialItemController.ts` — same replacement
+- `src/services/logistics/PurchaseReturnOrderManager.ts` — removed `getStatusLabelMap()` (hardcoded Chinese strings, no equivalent in legacy JS, violates Rule 2)
+
+**Rationale**: `getStatusLabelMap()` was never in the legacy `PurchaseReturnOrderManager.js` — it was added during the TS migration. The correct pattern (matching all other modules) is to fetch labels dynamically from `purchaseReturnOrder/getStatusMap`, which is already implemented in `PurchaseReturnOrderEditorController.java` and calls `purchaseReturnOrderManager.initStatus(lanCode)` for i18n-aware labels.
+
+### Update — Replace hardcoded getStatusLabelMap in PurchaseContractManager (2026-10-04)
+
+**Files modified**
+- `src/services/logistics/PurchaseContractManager.ts` — removed `getStatusLabelMap()` (hardcoded Chinese strings, no equivalent in legacy JS)
+- `src/pages/logistics/purchaseContract/usePurchaseContractEditController.ts` — replaced `PurchaseContractManager.getStatusLabelMap()` with `fetchStatusLabelMap(PurchaseContractManager.getStatusURL(), ['purchaseContract.status', 'purchaseContractMaterialItem.itemStatus'])`; added import
+- `src/pages/logistics/purchaseContract/usePurchaseContractMaterialItemController.ts` — same replacement and import
+
+---
+
+### Update — Fix search-tab status/priorityCode select icons not rendering (2026-10-05)
+
+**Root cause:** Two bugs in `ServiceListController` prevented icon rendering in search-panel select fields:
+1. `iconArray` was set to legacy string stubs (`'getStatusIconArray'`) at the top-level `fieldMeta` key — the legacy runtime resolved these strings via `AsyncPage.getServiceMethod(vm.getServiceManager(), method)`, but the new TS code had no equivalent resolution.
+2. `SelectField.loadSimpleMetaRequest` reads `iconArray` from `fieldMeta.settings`, but the string stubs were placed directly on `fieldMeta` (outside `settings`), so they were never found even if resolved.
+
+**Fix:** Moved `iconArray` into `settings` and replaced string stubs with real arrays resolved from the controller at field-meta construction time — mirroring the legacy `AsyncPage.getServiceMethod` resolution pattern.
+
+**Files modified**
+- `src/controllers/ListPageTypes.ts` — extended `DocSearchTabOptions.vm` type with `getStatusIconArray?()` and `getPriorityCodeIconArray?()` so the template builders can call them via the `vm` reference
+- `src/controllers/ServiceListController.ts` — added `getStatusIconArray()` / `getPriorityCodeIconArray()` instance methods (delegates to `getServiceManager()` and `getDefaultPrirityCodeIconArray()` respectively); added `getDefaultPrirityCodeIconArray` import; fixed all three field-meta template builders (`extendDocSearchFieldMeta`, `_getTemplateHeaderTabMeta`, `_getTemplateParentHeaderTabMeta`) to move `iconArray` from top-level fieldMeta into `settings.iconArray` as a real array
+
+### Update — Remove getStatusLabelMap from remaining 6 Managers and update all 12 callers (2026-10-05)
+
+**Files modified — Manager deletions**
+- `src/services/logistics/InboundDeliveryManager.ts` — removed `getStatusLabelMap()` (hardcoded strings, no legacy equivalent)
+- `src/services/logistics/InquiryManager.ts` — removed `getStatusLabelMap()`
+- `src/services/logistics/OutboundDeliveryManager.ts` — removed `getStatusLabelMap()`
+- `src/services/logistics/PurchaseRequestManager.ts` — removed `getStatusLabelMap()`
+- `src/services/logistics/WarehouseStoreManager.ts` — removed `getStatusLabelMap()`
+- `src/services/platform/MaterialManager.ts` — removed `getStatusLabelMap()`
+
+**Files modified — Caller updates** (replaced `XxxManager.getStatusLabelMap()` with `fetchStatusLabelMap(XxxManager.getStatusURL(), [key1, key2])` and added import)
+- `src/pages/logistics/inboundDelivery/useInboundDeliveryEditController.ts`
+- `src/pages/logistics/inboundDelivery/useInboundItemController.ts`
+- `src/pages/logistics/inquiry/useInquiryEditController.ts`
+- `src/pages/logistics/inquiry/useInquiryMaterialItemController.ts`
+- `src/pages/logistics/outboundDelivery/useOutboundDeliveryEditController.ts`
+- `src/pages/logistics/outboundDelivery/useOutboundItemController.ts`
+- `src/pages/logistics/purchaseRequest/usePurchaseRequestEditController.ts`
+- `src/pages/logistics/purchaseRequest/usePurchaseRequestMaterialItemController.ts`
+- `src/pages/logistics/warehouseStore/useWarehouseStoreEditController.ts`
+- `src/pages/logistics/warehouseStore/useWarehouseStoreItemController.ts`
+- `src/pages/platform/material/useMaterialEditController.ts`
+- `src/pages/platform/material/useMaterialUnitController.ts`
+
+### Update — Remove getStatusLabelMap generation from ServiceManagerCopier (2026-10-05)
+
+**Files modified**
+- `migrationTools/ServiceManagerCopier.java` — removed the `getStatusLabelMap()` code-generation block and its now-unused `statusLabelZh()` helper; the migrator no longer emits this obsolete method into generated Manager files
+- `migrationTools/ServiceManagerCopier.class` — recompiled
+
+### Update — Fix purchaseReturnMaterialItem router path mismatch (2026-10-05)
+
+**Files modified**
+- `IntelligentUI/src/router/index.tsx` — corrected route path from `logistics/purchaseReturnItem/:uuid/edit` to `logistics/purchaseReturnMaterialItem/:uuid/edit` to match the path generated by `PurchaseReturnOrderManager.ts`
+
+### Update — Fix getLabel calls in PurchaseReturnOrderListController (2026-10-07)
+
+**Files modified**
+- `IntelligentUI/src/pages/logistics/purchaseReturnOrder/PurchaseReturnOrderListController.tsx` — replaced `this.getLabel(...)` (non-existent method) with `i18n.t(this.resolveKey(...))`, added `i18n` import
+- `IntelligentUI/src/i18n/locales/en/logistics/PurchaseReturnOrder.json` — added `newModuleFromContractTitle` and `newModuleFromStoreTitle` keys to `purchaseReturnOrder` section
+- `IntelligentUI/src/i18n/locales/zh/logistics/PurchaseReturnOrder.json` — added same keys with decoded Chinese values from legacy `.properties` file
+
+### Update — Port PurchaseReturnMultiSelect and wire into factory (2026-10-07)
+
+**Files created**
+- `IntelligentUI/src/components/doc/supplyChain/PurchaseReturnMultiSelect.ts` — faithful port of `admin/js/supplyChain/component/PurchaseReturnMultiSelect.js`; sets `targetDocPath/ItemPath/ItemListPath/loadTargetDocURL/targetDocType` for PURCHASERETURNORDER
+
+**Files modified**
+- `IntelligentUI/src/components/doc/DocumentItemMultiSelectFactory.ts` — imported `PurchaseReturnMultiSelect`; replaced string return `'purchase-return-multi-select'` with `new PurchaseReturnMultiSelect()` in `getModelByTargetDocType`, so `initBatchSelection` now returns a live instance instead of silently returning `undefined`
+
+### Update — Fix PurchaseReturnOrderListController TS errors (2026-10-07)
+
+**Files modified**
+- `IntelligentUI/src/pages/logistics/purchaseReturnOrder/PurchaseReturnOrderListController.tsx`:
+  - Swapped unused `ListColumnJson` import for `PageMetaCompound`; removed unused `WarehouseStoreManager` import
+  - Annotated `getDefaultPageMeta(): PageMetaCompound` to fix TS2416
+  - Added `labelPath` to `button` and both `buttonGroup` items (required by `ListButtonGroup`/`ListButtonGroupItem` types)
+  - Changed `docTypeFieldName` → `documentType` on `prevProfDoc` `docPopConfig` (field renamed in new type)
+  - Replaced `WarehouseStoreManager.initItemSearchModel` (not ported) with inline `{ itemStatus }` object
+- `IntelligentUI/src/i18n/locales/en/logistics/PurchaseReturnOrder.json` — added `newModuleFromContract` and `newModuleFromStore` short button labels
+- `IntelligentUI/src/i18n/locales/zh/logistics/PurchaseReturnOrder.json` — same keys in Chinese
+
+### Update — Fix dropdown button group not opening (2026-10-08)
+
+**Files modified**
+- `IntelligentUI/src/components/control/ProcessButtonArray.tsx` — converted `DropdownButtonCore` from `React.FC` to `React.forwardRef` and spread `...rest` onto the inner `<Button>`; Ant Design `<Dropdown>` injects `onClick`/`onMouseEnter` via `cloneElement` into its child, which was silently dropped by the plain function component wrapper — the dropdown overlay never attached
+
+### Update — Fix DocumentItemMultiSelectModal not showing on list pages (2026-10-08)
+
+**Root cause**
+`useDocumentEditController` monkey-patches `factory.initBatchSelection` to bridge the imperative child instance into React state (`activeMultiSelect`), which drives `<DocumentItemMultiSelectModal>`. `useDocumentListController` created and injected the factory but had no such bridge — `initBatchSelection` ran without error but no modal ever opened.
+
+**Files modified**
+- `IntelligentUI/src/composables/useDocumentListController.ts` — added the monkey-patch + `activeMultiSelect` state + `handleMultiSelectClose` / `handleMultiSelectDone` callbacks (mirrors `useDocumentEditController`); `handleMultiSelectDone` calls `actionRef.current?.reload()` to refresh the list after generation
+- `IntelligentUI/src/pages/logistics/purchaseReturnOrder/PurchaseReturnOrderListPage.tsx` — destructures `activeMultiSelect` / `handleMultiSelectClose` / `handleMultiSelectDone` from the hook and renders `<DocumentItemMultiSelectModal>` alongside `<AsyncListPage>`
+
+### Update — Add ReferenceNode columns to QualityInspectMatItem (2026-10-08)
+
+**Files created**
+- `src/main/resources/db/migration/V19__add_ref_columns_to_QualityInspectMatItem.sql` — adds `refUUID`, `refSEName`, `refNodeName`, `refPackageName` (varchar 100, nullable) to `logistics.QualityInspectMatItem` if they do not already exist; uses INFORMATION_SCHEMA-based procedure for MySQL < 8.0.3 compatibility
+
+### Update — Remove phantom fields from PurchaseReturnOrderEditController (2026-10-08)
+
+**Root cause**: `PurchaseReturnOrderEditController.tsx` was hand-written in a prior conversation and incorrectly included `planExecutionDate` and `taxRate` fields in the basic section's `fieldMetaList`. Neither field exists in the legacy `PurchaseReturnOrderEditor.js` (confirmed by grep). They were copied from a similar document type (likely PurchaseRequest/PurchaseContract) without verifying against the legacy source — a violation of Migration Contract Rule 3.
+
+**Files modified**
+- `src/pages/logistics/purchaseReturnOrder/PurchaseReturnOrderEditController.tsx` — removed phantom `planExecutionDate` (date) and `taxRate` (number) field entries from basic section fieldMetaList; neither exists in legacy `PurchaseReturnOrderEditor.js`
+
+### Update — Wire EditorControllerMigrator into PageModuleCopier pipeline (2026-10-09)
+
+**Root cause**: `PageModuleCopier.mainEntry(CopierParams)` called `ListControllerMigrator.migrate()` but never called `EditorControllerMigrator.migrate()`. As a result, every generated `*EditController.tsx` kept the reference template's `getDefaultPageMeta` body (copied verbatim from `InquiryEditController.tsx`) without the legacy-JS patch being applied. This caused phantom fields like `planExecutionDate` to appear in entities (e.g. `PurchaseReturnOrder`) that don't have those fields in their legacy editor JS.
+
+**Files modified**
+- `migrationTools/PageModuleCopier.java` — added `EditorControllerMigrator.migrate(params)` call after `ListControllerMigrator.migrate(params)` in `mainEntry(CopierParams)`
+
+### Update — Extract useMultiSelectBridge composable (2026-10-09)
+
+**Files created**
+- `IntelligentUI/src/composables/useMultiSelectBridge.ts` — shared hook that patches `DocumentItemMultiSelectFactory.initBatchSelection` once and returns `activeMultiSelect`, `handleMultiSelectClose`, `handleMultiSelectDone`; accepts an `onDone` callback for the caller-specific post-confirm action
+
+**Files modified**
+- `IntelligentUI/src/composables/useDocumentEditController.ts` — replaced duplicated 30-line patch block with a call to `useMultiSelectBridge`; removed now-unused `useRef`, `useCallback`, `DocumentItemMultiSelect` imports; `onDone` calls `controller.refreshEditView()`
+- `IntelligentUI/src/composables/useDocumentListController.ts` — replaced duplicated patch block with a call to `useMultiSelectBridge`; removed now-unused `useEffect`, `useCallback`, `DocumentItemMultiSelect` imports; `onDone` calls `actionRef.current?.reload()`
+
+### Update — Fix double-semicolon bug and inject USE_CASE import in EditorControllerMigrator (2026-10-09)
+
+**Files modified**
+- `migrationTools/EditorControllerMigrator.java` — (1) removed extra `";"` appended in both `patchGetActionCodeMatrix` and `patchGetDefaultPageMeta` (the regex group(2) already captures `";?"`, so appending another produced `;;`); (2) added `injectDocItemMultiSelectImportIfNeeded()` helper that, after the ACM patch, checks whether the result contains `DocumentItemMultiSelectFactory_USE_CASE` and, if the import line is absent, inserts `import { USE_CASE as DocumentItemMultiSelectFactory_USE_CASE } from '@/components/doc/DocItemMultiSelectConstants';` after the last existing import
+- `IntelligentUI/src/pages/logistics/purchaseReturnOrder/PurchaseReturnOrderEditController.tsx` — removed two existing `;;` double-semicolons at end of `getActionCodeMatrix` and `getDefaultPageMeta` return blocks (artifact of the old bug, fixed in-place)
+
+### Update — Improve custom method conversion in migration tool (2026-10-09)
+
+**Files modified**
+- `migrationTools/EditorControllerMigrator.java` — (1) `convertCustomMethodToTypeScript`: replaced `/* TODO: i18n */ this.getLabel('key')` → `i18n.t(this.resolveKey('key'))` and `this.navigateToList()` / `window.location.href = "..."` → `this.deps.actionRef.current?.reload()`; (2) moved the `injectDocItemMultiSelectImportIfNeeded` call to a single point after step 3 (custom methods append) so it covers both ACM and custom method USE_CASE references; removed the now-redundant intermediate call and write inside step 2
+- `migrationTools/ListControllerMigrator.java` — added `EditorControllerMigrator.injectDocItemMultiSelectImportIfNeeded` call after the custom methods append step, so list controllers also get the import when custom methods reference `DocumentItemMultiSelectFactory_USE_CASE`
+- `IntelligentUI/src/pages/logistics/purchaseReturnOrder/PurchaseReturnOrderListController.tsx` — applied the new conversions in-place: two `getLabel` calls → `i18n.t(this.resolveKey(...))`, two `this.navigateToList()` → `this.deps.actionRef.current?.reload()`
+
+### Update — Fix priceConfig generation in EditorControllerMigrator (2026-10-09)
+
+**Files modified**
+- `migrationTools/EditorControllerMigrator.java` — added three regex passes in `convertEditorPageMetaToTypeScript`: (1) drop `actionCode: this.author.actionCode.PriceInfo` lines, (2) drop `actionCodePromise: this.initAuthorResourceCheck()` lines, (3) strip `xxxUIModel.` prefix from `priceField`/`priceDisplayField` values — matching the new pattern used in `PurchaseContractEditController`
+- `IntelligentUI/src/pages/logistics/purchaseReturnOrder/PurchaseReturnOrderEditController.tsx` — fixed two existing `priceConfig` blocks in-place: removed `actionCode`/`actionCodePromise` fields and stripped `purchaseReturnMaterialItemUIModel.` prefix from `itemPrice`/`itemPriceDisplay`
+
+### Update — Unified auto-import injection in migration tool (2026-10-10)
+
+**Files modified**
+- `migrationTools/EditorControllerMigrator.java` — replaced the one-off `injectDocItemMultiSelectImportIfNeeded` + its constant with a generic `injectImportsIfNeeded(String content)` driven by an `AUTO_IMPORTS` table of `{marker, sentinel, importLine}` triples; currently covers `DocumentItemMultiSelectFactory_USE_CASE` → `DocItemMultiSelectConstants` and `i18n.t(` → `@/i18n`; adding future imports requires one new row in the table; updated call site log message
+- `migrationTools/ListControllerMigrator.java` — updated call site from old method name to `EditorControllerMigrator.injectImportsIfNeeded`; updated log message
+- `IntelligentUI/src/pages/logistics/purchaseReturnOrder/PurchaseReturnOrderListController.tsx` — added missing `import i18n from '@/i18n';` (required by `i18n.t(this.resolveKey(...))` calls added in prior session)
+
+### Update — ImportRegistry: general auto-import framework (2026-10-10)
+
+**Files created**
+- `migrationTools/ImportRegistry.java` — central registry with two rule types: `appendRule(marker, sentinel, newLine)` appends a new import after the last existing one; `replaceRule(marker, sentinel, oldLine, newLine)` expands an existing import line in-place (needed for `ProcessButtonConstants` which shares `DocumentConstants`'s line). `injectAll(content)` applies replacements first, then batches all appends in one insert. Adding a future import = one new row in `RULES`.
+
+  Current rules: `DocumentItemMultiSelectFactory_USE_CASE`, `ProcessButtonConstants` (replace), `i18n`, `SectionCategory`, `getDefaultPrirityCodeIconArray`, `hiddenItemColumnSerialIdWrapper`, `pushErrorMessageBar`
+
+**Files modified**
+- `migrationTools/EditorControllerMigrator.java` — `injectImportsIfNeeded` now delegates to `ImportRegistry.injectAll`; both call sites in `migrate()` updated to call `ImportRegistry.injectAll` directly
+- `migrationTools/ListControllerMigrator.java` — import injection call site updated to `ImportRegistry.injectAll`
+
+### Update — Extract ImportRegistry for centralised auto-import injection (2026-10-10)
+
+**Files created**
+- `migrationTools/ImportRegistry.java` — standalone class that owns the full table of auto-import rules; each rule is `{marker, sentinel, importLine}`; `ImportRegistry.injectAll(content)` scans for all markers in one pass, collects missing imports, and inserts them after the last existing import line; adding a new import is one `rule(...)` entry in `RULES`; initial rules: `DocumentItemMultiSelectFactory_USE_CASE`, `DocumentConstants.`, `i18n.t(`, `SectionCategory.`, `getDefaultPrirityCodeIconArray`, `hiddenItemColumnSerialIdWrapper`
+
+**Files modified**
+- `migrationTools/EditorControllerMigrator.java` — replaced the inline `AUTO_IMPORTS` table and `injectImportsIfNeeded` body with a one-line delegation to `ImportRegistry.injectAll`; call site updated to call `ImportRegistry.injectAll` directly
+- `migrationTools/ListControllerMigrator.java` — updated call site to `ImportRegistry.injectAll` directly (no longer goes through `EditorControllerMigrator`)
+- `migrationTools/compile.sh` — added `ImportRegistry.java` to the `javac` command
+
+### Update — Fix all TS errors in PurchaseReturnOrderListController; migrator improvements (2026-10-10)
+
+**Root causes and fixes (all are also wired into the migrators for future runs):**
+
+1. **`;;` double semicolon in `getDefaultPageMeta`** — `ListControllerMigrator.patchGetDefaultPageMeta` appended `";"` like the editor counterpart; removed extra `";"`
+2. **`button` missing required `labelPath`** — legacy `PurchaseReturnOrderList.js` omitted `labelPath` from button entries; `ListControllerMigrator.convertPageMetaToTypeScript` now derives `labelPath` from `id` when absent; `titlePath` also added to drop list
+3. **`hidden: true` inferred as `boolean` not `true`** — migrator's uuid-field injection changed from `hidden: true,` to `hidden: true as const,`
+4. **`fnExecutionDone` `content` param typed as `any`** — `EditorControllerMigrator.convertCustomMethodToTypeScript` now generates `(_content: unknown)` instead of `(content)`
+5. **`WarehouseStoreManager.initItemSearchModel` missing** — not yet ported to new TS class; replaced with `Record<string, unknown>` + TODO comment in generated file; `WarehouseStoreManager` import removed (unused after fix)
+6. **`multiSelectFactory` optional chaining** — `multiSelectFactory` is `?` in deps; `EditorControllerMigrator.convertCustomMethodToTypeScript` now emits `?.initBatchSelection`; same fix in `ListControllerMigrator` indirectly via the shared converter
+7. **`docPopConfig` type missing `docTypeFieldName` variant** — `ListColumnJson.docPopConfig` only declared the static `documentType` form; extended to union type supporting dynamic `docTypeFieldName` form
+8. **Unused `ListColumnJson` import** — template artifact; removed from generated file
+
+**Files modified**
+- `migrationTools/EditorControllerMigrator.java` — `fnExecutionDone` param → `(_param: unknown)`; `multiSelectFactory?.initBatchSelection` optional chaining
+- `migrationTools/ListControllerMigrator.java` — removed extra `";"` in `patchGetDefaultPageMeta`; `dropSectionKey` for `titlePath`; derive `labelPath` from `id` in button entries; `hidden: true as const`
+- `migrationTools/ImportRegistry.java` — added `WarehouseStoreManager` appendRule
+- `IntelligentUI/src/controllers/ListPageTypes.ts` — `labelKey` made optional (for icon-only columns); `docPopConfig` extended to union of static `documentType` and dynamic `docTypeFieldName` forms
+- `IntelligentUI/src/pages/logistics/purchaseReturnOrder/PurchaseReturnOrderListController.tsx` — all above fixes applied in-place; file now type-checks clean
+
+### Update — Two-rule-type ImportRegistry (AppendRule + ReplaceRule) (2026-10-10)
+
+**Files modified**
+- `migrationTools/ImportRegistry.java` — rewritten with two rule types: `AppendRule` (marker present + sentinel absent → append a new import line after last import) and `ReplaceRule` (marker present + sentinel absent → replace a fragment inside an existing import line in-place, used for `ProcessButtonConstants` which must be added to the existing `DocumentConstants` import rather than added as a second line); `injectAll` applies replace rules first, then collects and inserts all append rules in one operation; `appendRule`/`replaceRule` factory helpers keep RULES table readable
+
+### Update — Port WarehouseStoreManager.initItemSearchModel; fix newModuleFromStore (2026-10-10)
+
+`WarehouseStoreManager.initItemSearchModel` is a static property in the legacy JS that holds the default search model for warehouse store item queries. It was missing from the new TS class. `genInitSearchModel()` is the corresponding factory function that returns it.
+
+**Design**: `initItemSearchModel` is `static readonly` (shared reference); callers that need to mutate it (e.g. override `itemStatus`) must call `genInitSearchModel()` to get a fresh shallow copy — matching the legacy pattern where mutation of the shared object was implicit but safe only per-call.
+
+**Files modified**
+- `IntelligentUI/src/services/logistics/WarehouseStoreManager.ts` — added `ServiceUIConstants` import; ported `static readonly initItemSearchModel` (all 14 fields from legacy, using `ServiceUIConstants` factory methods); ported `static genInitSearchModel()` returning a shallow copy
+- `IntelligentUI/src/pages/logistics/purchaseReturnOrder/PurchaseReturnOrderListController.tsx` — `newModuleFromStore`: replaced direct `WarehouseStoreManager.initItemSearchModel` reference with `WarehouseStoreManager.genInitSearchModel()` (was mutating shared readonly object); removed TODO comment
+- `IntelligentUI/src/pages/logistics/purchaseReturnOrder/PurchaseReturnOrderListController2.tsx` — same fix; replaced inline `{ itemStatus: ... }` with `genInitSearchModel()` + explicit override; added `WarehouseStoreManager` import
+- `migrationTools/ImportRegistry.java` — added `RULE_WAREHOUSE_STORE_MANAGER` public constant (conditional, fires when `genInitSearchModel` is generated)
+- `migrationTools/EditorControllerMigrator.java` — `convertCustomMethodToTypeScript` now replaces `WarehouseStoreManager.initItemSearchModel` → `WarehouseStoreManager.genInitSearchModel()` and adds `RULE_WAREHOUSE_STORE_MANAGER`
+
+`popupConfigure` is the legacy Vue 2 field-meta key for doc-link popup labels. In the new UI the equivalent is `docPopConfig`. The mapping:
+- `documentTypePath: 'field'` → `docTypeFieldName: 'field'` (dynamic type variant)
+- `targetUidPath: 'field'` → `uuidFieldName: 'field'`
+- `documentType: Constant` → `documentType: Constant` (static type variant, unchanged)
+- Drop: `popupLabelClass`, `documentFunction`, `popupTitle`, `popupTitlePath`, `headerTitle`, `headerTitlePath`
+
+**Files modified**
+- `IntelligentUI/src/pages/logistics/purchaseReturnOrder/PurchaseReturnOrderEditController.tsx` — `popupConfigure` block on `prevProfDocId` field replaced with `docPopConfig` (docTypeFieldName + uuidFieldName)
+- `IntelligentUI/src/pages/logistics/purchaseReturnOrder/PurchaseReturnOrderEditController2.tsx` — same fix
+- `migrationTools/EditorControllerMigrator.java` — added `convertPopupConfigure(String src)` helper that scans for all `popupConfigure: { ... }` blocks and rewrites them in-place; called from `convertEditorPageMetaToTypeScript` before the final `documentType` insertion
+
+**Design**: converters that produce code requiring a conditional import now return `ConversionResult(String ts, List<Rule> imports)` instead of `String`; callers accumulate `imports` across all conversion calls and pass them to `ImportRegistry.injectAll(content, extraRules)`; `injectAll` merges static `RULES` with `extraRules` (deduped by sentinel) in a single pass. `RULE_I18N` and `RULE_USE_CASE` are public constants in `ImportRegistry` but NOT in the static `RULES` table — they are only added when the corresponding substitution actually fires.
+
+**Files modified**
+- `migrationTools/ImportRegistry.java` — `RULE_USE_CASE` and `RULE_I18N` moved from static `RULES` to named `public static final` constants; removed `i18n` and `DocumentItemMultiSelectFactory_USE_CASE` from static `RULES`; added `injectAll(content, extraRules)` overload that merges static + caller-supplied rules with sentinel-based dedup; `alreadyPresent` helper
+- `migrationTools/EditorControllerMigrator.java` — added `ConversionResult` inner class with `ts`, `imports` fields and `of(String ts, Rule... rules)` / `of(String ts)` factories; `convertActionCodeMatrixToTypeScript` and `convertCustomMethodToTypeScript` now return `ConversionResult`; both add `RULE_USE_CASE` only when `DocumentItemMultiSelectFactory.USE_CASE.` substitution fires; `convertCustomMethodToTypeScript` adds `RULE_I18N` only when `vm.label.` substitution fires; `migrate()` accumulates `extraRules` across ACM + custom-method passes and calls `ImportRegistry.injectAll(patched, extraRules)`; `previewMigration` updated to unpack `.ts` field
+- `migrationTools/ListControllerMigrator.java` — custom method loop updated to unpack `ConversionResult`; accumulated `extraRules` passed to `ImportRegistry.injectAll(content, extraRules)`
+
+### Update — SectionConfig errorHandle fix (2026-10-10)
+
+**Files modified**
+- `work2/IntelligentUI/src/controllers/PageMetaTypes.ts` — added `errorHandle?: ((...args: unknown[]) => unknown) | Record<string, unknown> | string` to `SectionConfig`; the field was present on all `AsyncSection` component props but missing from the `SectionConfig` interface, causing a TS error when `PurchaseReturnOrderEditController` used `errorHandle: 'errorHandle'` in its `ATTACHMENT` section meta.
+
+### Update — Fix double formatSelectResult in _renderSelectResultList (2026-10-10)
+
+**Root cause diagnosed**: `SelectField` source document dropdown (used in `PurchaseReturnMultiSelect` → `DocumentItemMultiSelect` → `SrcSelectInputUnion.getDefaultSectionMeta()`) displayed `undefined` labels for all options.
+
+`loadModelMetaRequest` sets `processSelectOptions` to call `formatSelectResult(rawList, idField, textField, listSubPath)`. Inside `_renderSelectResultList`, there was already an early remap block that also called `formatSelectResult` when `idField`/`textField` were set — regardless of whether `processSelectOptions` was also provided. The result: the raw API list was remapped to `{id, text}` by the early block, then `processSelectOptions` ran `formatSelectResult` again on the already-mapped `{id, text}` list, trying to drill into `listSubPath` ('purchaseContractUIModel') on `{id, text}` objects — which returned `undefined`, so all labels became `'undefined'`.
+
+**Files modified**
+- `work2/IntelligentUI/src/services/ServiceUtilityHelper.ts` — guarded the early `formatSelectResult` remap in `_renderSelectResultList` with `&& !oSettings.processSelectOptions`, preventing double-mapping when `loadModelMetaRequest` sets its own `processSelectOptions` handler.
+
+---
+
+### Update — QualityInspect sub-item framework extension (2026-10-11)
+
+Framework-level extension to support 3-level hierarchy (Document → Item → Sub-item), required for migrating `QualityInspectOrder` where `QualityInspectMatItem` contains a nested `QualityInspectPropertyItem` sub-table.
+
+**Step A — Verified, no change needed**
+`DocItemEditController.buildAsyncPageMeta()` calls `super.buildAsyncPageMeta()` (in `ServiceEditController`) which already sets `parentContent: record` (the full service UI model wrapper from `loadModule()`). Since the full wrapper includes `qualityInspectPropertyItemUIModelList`, the EMBEDLIST section's `parentContentPath` will resolve correctly — no modification required.
+
+**Step B — EditPanel extended**
+- Added `PanelRegistryProvider` import.
+- Added `renderSubItemPanel?: React.ReactNode` prop to `EditPanelProps`: optional sub-item quick-edit panel for item editors that host a nested EMBEDLIST (e.g. `QualityInspectMatItem` → `QualityInspectPropertyItem`).
+- When `renderSubItemPanel` is provided, the entire panel content is wrapped in `PanelRegistryProvider` so the EMBEDLIST section inside `AsyncPage` can resolve the sub-panel by `refItemName` via `usePanelRegistry()`. Without `renderSubItemPanel`, the component renders unchanged (no provider overhead).
+- The `renderSubItemPanel` node is rendered after the `PopBottomPanel` shell, inside the provider scope.
+
+**Files modified**
+- `work2/IntelligentUI/src/components/page/EditPanel.tsx` — added `renderSubItemPanel` prop + `PanelRegistryProvider` wrapper; all existing callers are unaffected (prop is optional).
+
+**Files created** — none
+**Files deleted** — none
+
+---
+
+### Update — Migration tools extended for 3rd-level sub-item (2026-10-11)
+
+Extended the migration tool chain to support an optional `subItemNodeInstId` parameter, enabling automatic scaffolding of 3-level (Document → Item → Sub-item) entity hierarchies.
+
+**Files modified**
+- `migrationTools/CopierParams.java` — added `subItemNodeInstId` field; new 7-param constructor; backward-compatible 6-param constructor delegates with `null`.
+- `migrationTools/PageModuleCopier.java` — refactored `mainEntry()` to call `copyPass()` then optional `copySubItemPass()`; added `copySubItemPass()` which copies the 4 generated item-tier files as sub-item templates with token substitution (`{ItemPascal}` → `{SubItemPascal}`, `{itemCamel}` → `{subItemCamel}`).
+- `migrationTools/ServiceManagerCopier.java` — updated `generateManagerTs()` to accept `subItemPascal`/`subItemCamel`/`hasSubItem`; added `getI18nSubItemConfig()`, `getSubItemNodeInstId()`, `getSubItemNodeSubPath()`, `getDefaultDocumentSubItemEditorPage()`, `getDocSubItemPopoverContent()` blocks guarded by `if (hasSubItem)`. Fixed brace mismatch that left `getDefaultDocFlowFieldConfigure` outside the `if (hasItem)` guard.
+- `migrationTools/EditorControllerMigrator.java` — added `toLegacyItemControlUrl()`, `toLegacySubItemControlUrl()`, `legacyDir()`, `migrateItemController()`, `migrateSubItemController()`, and shared `migrateControllerFile()` helper; item/sub-item tier reads `{Entity}Control.js` (where `getDefaultPageMeta` lives for Vue item-tier mixins), not `{Entity}Editor.js`.
+- `migrationTools/MigrationEntrance.java` — updated example to 7-param constructor with `qualityInspectPropertyItem` as `subItemNodeInstId`.
+- `migrationTools/MIGRATION_GUIDE.md` — Step 2 updated to document `subItemNodeInstId`; added table of 4 generated sub-item files; added Step 8 (manual `renderSubItemPanel` wiring in `{Item}Panel.tsx`).
+
+**Files created** — none (compile produces `.class` files, not tracked)
+**Files deleted** — none
+
+### Update — Fix getActionCodeMatrix indentation in migration tool (2026-10-12)
+
+**Problem**: `patchGetActionCodeMatrix` inserted the raw extracted block from the legacy JS file verbatim — preserving its original 20-space indentation (5 levels × 4 spaces from the Vue object nesting) instead of tab-based indentation matching the TS class body.
+
+**Fix**:
+- Added `reindentBlock(String block, String baseIndent)` helper in `EditorControllerMigrator.java`: strips the common leading whitespace from inner lines and re-applies `baseIndent + \t` per inner line and `baseIndent` for the closing brace.
+- `patchGetActionCodeMatrix` now calls `reindentBlock(tsBlock, "\t\t")` before patching.
+- Preview `println` at line 59 also updated to use `reindentBlock`.
+
+**Files modified**:
+- `migrationTools/EditorControllerMigrator.java` — added `reindentBlock()`, wired it into `patchGetActionCodeMatrix()` and the preview println
+- `migrationTools/EditorControllerMigrator.class` — recompiled
+- `work2/IntelligentUI/src/pages/logistics/purchaseReturnOrder/PurchaseReturnOrderEditController.tsx` — fixed existing file: converted all 20+ space indentation to tabs (207 lines affected), and fixed 2 remaining 16-space closing `};` lines
+
+**Files created** — none
+**Files deleted** — none
+
+### Update — ServiceManagerCopier DOC_ACTION_CODE bug fix (2026-10-12)
+
+**Root cause**: `parseDocActionCodeKeys` in `ServiceManagerCopier.java` only captured entries using `DocumentConstants.StandardProperty.SystemDefDocActionCodeProxy.ACTION_XXX` — it silently dropped any entry with a hardcoded numeric literal. It also discarded the original legacy key name, deriving the TS key by stripping the `ACTION_` prefix from the proxy constant, so `START_TEST: ACTION_INPROCESS` became `INPROCESS` instead of `START_TEST`.
+
+**Files modified**
+- `migrationTools/ServiceManagerCopier.java` — replaced `parseDocActionCodeKeys` (returns `List<String>`) with `parseDocActionCodeEntries` (returns `List<String[]>` of `[legacyKey, tsValue]`); numeric literals now captured alongside proxy constants using position-ordered TreeMap; `generateManagerTs` updated to use legacy key names verbatim; fallback defaults also updated to use the new signature
+- `migrationTools/ServiceManagerCopier.class` — recompiled
+- `work2/IntelligentUI/src/services/logistics/QualityInspectOrderManager.ts` — fixed already-generated file: `INPROCESS` → `START_TEST`, added missing `TESTDONE: 190` entry
+
+**Files created** — none
+**Files deleted** — none
+
+### Update — Migration tool: vm.label.xxx → i18n.t conversion (2026-10-12)
+
+**Context**: `vm.label` is a flat i18n object pre-populated at runtime in legacy Vue controllers. The new controller hierarchy has no `this.label`; i18n strings are looked up inline via `i18n.t('namespace:key')`.
+
+**Files modified**:
+- `migrationTools/EditorControllerMigrator.java` — (1) `convertActionCodeMatrixToTypeScript`: added `vm.label.xxx` → `i18n.t('entityKey:xxx')` substitution + fires `RULE_I18N`; (2) `convertCustomMethodToTypeScript`: changed old `i18n.t(this.resolveKey('xxx'))` pattern to `i18n.t('entityKey:xxx')` — same namespace derivation (`toCamel(rootNodeInstId)`)
+- `migrationTools/ImportRegistry.java` — updated `RULE_I18N` marker from `"i18n.t(this.resolveKey("` to `"i18n.t("` to match the new output pattern; sentinel `"from '@/i18n'"` unchanged
+- `migrationTools/EditorControllerMigrator.class`, `migrationTools/ImportRegistry.class` — recompiled
+
+**Files created** — none
+**Files deleted** — none
+
+### Update — Migration tool: patchGetActionCodeMatrix / patchGetDefaultPageMeta brace-matching fix (2026-10-12)
+
+**Root cause**: Both `patchGetActionCodeMatrix` and `patchGetDefaultPageMeta` used a `\{.*?\}` non-greedy regex to find the return-object span. With `DOTALL`, `.*?` stops at the *first* `}` encountered — which is the closing brace of the first nested entry, not the matching close of the full return object. The migrator then emitted the new block but left the tail of the old content in place, producing duplicate/orphaned lines.
+
+**Fix**: Two-pass approach in both methods — regex now only locates `return {` and captures the position of the opening `{` as a named group; `extractBraceBlock` (brace-depth counter) then finds the exact matching `}`. Only that span is replaced.
+
+**Files modified**:
+- `migrationTools/EditorControllerMigrator.java` — rewrote `patchGetActionCodeMatrix` and `patchGetDefaultPageMeta` to use regex-locate + `extractBraceBlock` instead of `\{.*?\}`
+- `migrationTools/EditorControllerMigrator.class` — recompiled
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectOrderEditController.tsx` — removed 5 orphaned lines (102-106: stale `}`, `}`, `},`, duplicate `processDone` entry, and `};`) left by the broken patch
+
+**Files created** — none
+**Files deleted** — none
+
+### Update — Migration tool: vm.content.XxxUIModel.field → this.loadModule()?.XxxUIModel.field (2026-10-12)
+
+**Context**: `vm.content.*UIModel.uuid` was already converted to `this.getBaseUUID()`, but other fields on the loaded model (e.g. `vm.content.qualityInspectOrderUIModel.refWarehouseUUID`) fell through to the generic `vm.xxx → this.xxx` fallback and became `this.content.*`, which doesn't exist in the new controller hierarchy.
+
+**Fix**: Added a new rule in both `convertActionCodeMatrixToTypeScript` and `convertCustomMethodToTypeScript` that converts `vm.content.XxxUIModel.field` → `this.loadModule()?.XxxUIModel.field`, placed after the `.uuid` special case and before the generic `vm.` fallback.
+
+**Files modified**:
+- `migrationTools/EditorControllerMigrator.java` — added `vm.content.(\\w+UIModel).(\\w+)` rule in both converters; updated stale jdoc comment
+- `migrationTools/EditorControllerMigrator.class` — recompiled
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectOrderEditController.tsx` — line 95: `this.content.qualityInspectOrderUIModel.refWarehouseUUID` → `this.loadModule()?.qualityInspectOrderUIModel.refWarehouseUUID`
+
+**Files created** — none
+**Files deleted** — none
+
+### Update — Fix this.disableNotInInit() and this.helpConfigureListWarehouse in generated controllers (2026-10-12)
+
+**Root cause**: The `vm.xxx → this.xxx` conversion in `convertEditorPageMetaToTypeScript` left `this.disableNotInInit()` and `this.helpConfigureListWarehouse` which don't exist on the controller class.
+- `disableNotInInit` is resolved by the framework at runtime as a **string key** — the correct form is `'disableNotInInit'` (string), not a method call or property ref.
+- `helpConfigureListWarehouse` is a Vue `data:` property defined in the legacy editor's data block as `[{ helpKey: 'refWarehouseId', fieldKey: 'refWarehouseId' }]` — it must be inlined.
+
+**Files modified**:
+- `migrationTools/EditorControllerMigrator.java` — added two rules in `convertEditorPageMetaToTypeScript` immediately after the `vm.xxx → this.xxx` block: (1) `this.disableNotInInit()` / `disableFlag: this.disableNotInInit` → `'disableNotInInit'`; (2) `this.helpConfigureListWarehouse` → inline literal
+- `migrationTools/EditorControllerMigrator.class` — recompiled
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectOrderEditController.tsx` — fixed 6 occurrences across 2 WarehouseAndAreaUnion paras blocks and 2 button disableFlag entries
+
+**Files created** — none
+**Files deleted** — none
+
+### Update — Fix RefControl.Ids / fnSetWarehouseUUID errors in QualityInspectOrderEditController (2026-10-12)
+
+**Issues fixed**:
+1. `RefControl.Ids.xxx` — `RefControl` has no `.Ids` property in the new UI; the export is `RefControlIds` (a separate named const from the same file). All 4 occurrences replaced with `RefControlIds.xxx` and import added.
+2. `this.fnSetWarehouseUUID` / `this.fnSetWarehouseAreaUUID` — referenced in `paras` but not defined on the edit controller. In the legacy editor these are top-level `methods:` entries that set fields on `qualityInspectOrderUIModel`. Added as arrow methods using `this.loadModule()` for model access.
+
+**Files modified**:
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectOrderEditController.tsx` — added `RefControlIds` import; replaced `RefControl.Ids.` → `RefControlIds.` (4 occurrences); added `fnSetWarehouseUUID` and `fnSetWarehouseAreaUUID` arrow methods
+- `migrationTools/EditorControllerMigrator.java` — added `RefControl.Ids.` → `RefControlIds.` replacement in `convertEditorPageMetaToTypeScript`
+- `migrationTools/ImportRegistry.java` — added `RefControlIds.` as a static rule (universal inject of `import { RefControlIds } from '@/components/control/RefControl'`); also added `RULE_REF_CONTROL_IDS` conditional constant (for future use)
+- `migrationTools/EditorControllerMigrator.class`, `migrationTools/ImportRegistry.class` — recompiled
+
+**Files created** — none
+
+### Update — RefControl migration plan: WarehouseAndAreaUnion + MaterialRegisteredUnit (2026-10-13)
+
+**Summary**: Produced a detailed migration plan for the two remaining RefControl components (`WarehouseAndAreaUnion` and `MaterialRegisteredUnit`) based on research into the three legacy source files (`SubSelectUnion.js` 1022 lines, `WarehouseAndAreaUnion.js` 333 lines, `MaterialRegisteredUnit.js` 537 lines).
+
+**Plan covers**:
+- Phase A: `src/types/control/SubSelectTypes.ts` — shared types (`HelpConfigureItem`, `SubSelectOption`)
+- Phase B: `src/components/control/WarehouseAndAreaUnion.tsx` — all props, state, cascading `useEffect` lifecycle, onChange handlers, API URL mappings
+- Phase C: `src/components/control/MaterialRegisteredUnit.tsx` — serial-ID mode, 4 unit selects, `standardEditFieldMeta` static export, `fnValueChange` callback
+- Phase D: `src/components/control/RefControl.tsx` — remove stubs, add real imports, wire concrete components via prop spread
+- Phase E: 13 item controllers that currently use direct field declarations → switch to `RefControlIds.MaterialRegisteredUnit` + `MaterialRegisteredUnitStandardFieldMeta` (ongoing, per-controller)
+
+**Architecture decision**: No shared hook (`useSubSelectUnion`). Each component manages its own state with `useState` + `useEffect` reacting to `parentContent` changes — this replaces the legacy `postUpdate()` chain (which does not propagate into `RefControl` in the new stack).
+
+**Files modified** — none (plan only)
+
+**Files created**:
+- `docs/refcontrol-migration-plan.md` — detailed migration plan with prop tables, state, lifecycle, API URLs, implementation order, and open decisions
+
+### Update — MaterialRegisteredUnit: rewrite as TypeScript class with all legacy methods (2026-10-13)
+
+**Reason**: Previous rewrite used a plain function with no method structure. The migration contract requires all legacy methods ported faithfully with the same names and signatures.
+
+**Structure**:
+- `MaterialRegisteredUnitController` class owns all business logic
+- Thin `MaterialRegisteredUnit` React.FC wrapper instantiates the class, calls `getFieldMetaConfig(handleMaterialChange)`, merges `includedFieldMetaList`, renders single `<AsyncField>`
+- `MaterialRegisteredUnitStandardFieldMeta` exported const delegates to `MaterialRegisteredUnitController.standardEditFieldMeta()` — name unchanged so 7 item controllers continue working
+
+**Methods ported (class)**:
+- `getI18nConfig()`, `initSubComponents()`, `disabledMaterialAttributesCore(disabledField)`
+- `setToBaseModule(selectResult)`, `getBaseKeyFieldName()`, `getBaseSelectorType()`
+- `getInitBaseSelectConfig()`, `getSubKeyFieldName()`, `getSubModuleUpdatedKeyValue(baseModel)`
+- `getInitSubSelectConfig(baseModel)`, `getSub2KeyFieldName()`, `getInitSub2SelectConfig(baseModel)`
+- `getSub3KeyFieldName()`, `getInitSub3SelectConfig(baseModel)`, `getSub4KeyFieldName()`, `getInitSub4SelectConfig(baseModel)`
+- `hiddenSelectMaterial()`, `hiddenDisplaySelectMaterial()`, `hiddenSerialId()`
+- `hiddenAmount()`, `hiddenAmount2()`, `hiddenAmount3()`, `hiddenAmount4()`
+- `getFieldMetaConfig(postLoadHandleModule?)` — core method producing FieldMeta[]
+- `static standardEditFieldMeta()`
+
+**Getters ported**:
+- `get disableOtherAttrFlag()`, `get comDisableMaterial()`, `get comDisableAmount()`, `get comDisableAmount2()`, `get comDisableAmount3()`, `get comDisableAmount4()`
+
+**Files modified**:
+- `work2/IntelligentUI/src/components/control/MaterialRegisteredUnit.tsx`
+
+**TypeScript**: no errors
+
+### Update — MaterialRegisteredUnit: rewrite to use AsyncField descriptor pattern (2026-10-13)
+
+**Reason**: Previous implementation used hardcoded JSX per field, bypassing the framework. The correct pattern (matching legacy) is `getFieldMetaConfig()` → `fieldMetaList` → single `<AsyncField>`, so labels, disabled state, hidden, colWidth, postFieldMeta (inline pairs), validation, and field types are all handled centrally by the framework.
+
+**Key changes**:
+- `getFieldMetaConfig()` builds the full `FieldMeta[]` descriptor list, including `postFieldMeta` pairs for amount+unit selects
+- Render is a single `<AsyncField ref={asyncFieldRef} fieldMetaList={...} />` — no hand-written form rows
+- `handleMaterialChange` (called via `settings.postLoadHandleModule` on the material select field) fetches the SKU model, calls `fnValueChange` for derived field hydration, then calls `asyncFieldRef.current?.updateConfig({ fieldName, settings })` to reload unit options on all 4 unit selects via the framework
+- `includedFieldMetaList` merges are applied via `mergeFieldConfigure` (same as `SubSelectUnion.processInputParas`)
+- All state removed — no `useState` needed; `AsyncField` owns rendering
+
+**Files modified**:
+- `work2/IntelligentUI/src/components/control/MaterialRegisteredUnit.tsx` — full rewrite to descriptor+AsyncField pattern
+
+**TypeScript**: no errors
+
+### Update — RefControl Phase E: Switch 7 item controllers to MaterialRegisteredUnit (2026-10-13)
+
+**Change**: Replaced the 4-field direct material workaround block (`refMaterialSKUId`, `refMaterialSKUName`, `serialId`, `packageStandard`) with a single `RefControlIds.MaterialRegisteredUnit` refControl entry + `MaterialRegisteredUnitStandardFieldMeta` in the identity section of 7 item controllers. Added `RefControlIds` and `MaterialRegisteredUnitStandardFieldMeta` imports to each.
+
+**Files modified**:
+- `work2/IntelligentUI/src/pages/logistics/inboundDelivery/InboundItemController.tsx`
+- `work2/IntelligentUI/src/pages/logistics/outboundDelivery/OutboundItemController.tsx`
+- `work2/IntelligentUI/src/pages/logistics/inquiry/InquiryMaterialItemController.tsx`
+- `work2/IntelligentUI/src/pages/logistics/purchaseContract/PurchaseContractMaterialItemController.tsx`
+- `work2/IntelligentUI/src/pages/logistics/purchaseRequest/PurchaseRequestMaterialItemController.tsx`
+- `work2/IntelligentUI/src/pages/logistics/purchaseReturnOrder/PurchaseReturnMaterialItemController.tsx`
+- `work2/IntelligentUI/src/pages/logistics/warehouseStore/WarehouseStoreItemController.tsx`
+
+**Not changed** (different use case — read-only display, not selection):
+- `QualityInspectMatItemController.tsx` — delegates to `QualityInspectOrderManager.getItemControlConfig()`
+- `QualityInspectPropertyItemController.tsx` — all material fields are `disabled: true` (display only)
+
+**TypeScript**: no new errors in any modified file
+
+### Update — RefControl Phase C + D final: MaterialRegisteredUnit (2026-10-13)
+
+**Files created**:
+- `work2/IntelligentUI/src/components/control/MaterialRegisteredUnit.tsx` — full port from legacy `MaterialRegisteredUnit.js` (537 lines); serial-ID mode (serialId present → material locked, `refMaterialSKUUUID` key) vs template mode (`refMaterialTemplateUUID` key); `useEffect` on `materialUuid` reloads all 4 unit selects from `loadMaterialSKUUnitListService`; `handleMaterialChange` applies all legacy `fieldList` hydrations (packageStandard, refMaterialSKUId, refMaterialTemplateUUID, unitPrice); `MaterialRegisteredUnitStandardFieldMeta` exported as replacement for `MaterialRegisteredUnit.standardEditFieldMeta()`
+
+**Files modified**:
+- `work2/IntelligentUI/src/components/control/RefControl.tsx` — removed `declare const MaterialRegisteredUnit`; added real import; replaced TODO div stub with live `<MaterialRegisteredUnit>` render
+
+**TypeScript**: no new errors in new or modified files
+
+### Update — RefControl Phase B: WarehouseAndAreaUnion + Phase D partial (2026-10-13)
+
+**Files created**:
+- `work2/IntelligentUI/src/components/control/WarehouseAndAreaUnion.tsx` — full port from legacy `WarehouseAndAreaUnion.js` (333 lines) + `SubSelectUnion.js` lifecycle; all props ported faithfully; `useEffect` on `warehouseUid` replaces `postUpdate()` cascade; accepts both `helpConfigureList` and `helpConfigureListWarehouse` prop names; both UUID callback spellings (`fnSetWarehouseUUID` / `fnSetWarehouseUuid`) accepted for backwards compat
+
+**Files modified**:
+- `work2/IntelligentUI/src/components/control/RefControl.tsx` — removed `declare const WarehouseAndAreaUnion`; added real import; replaced TODO div stub with live `<WarehouseAndAreaUnion>` render; `paras` spread last so controller callbacks override defaults
+
+**TypeScript**: no new errors introduced (pre-existing errors in QualityInspectOrderEditController/QualityInspectMatItemController are unrelated)
+
+### Update — RefControl Phase A: SubSelectTypes (2026-10-13)
+
+**Files created**:
+- `work2/IntelligentUI/src/types/control/SubSelectTypes.ts` — shared types for RefControl components: `HelpConfigureItem` (helpKey + fieldKey) and `SubSelectOption` (value + label UUID/display pairs)
+**Files deleted** — none
+
+### Update — Migration tool: extract data URL properties + fix QualityInspectOrderEditController (2026-10-13)
+
+**Root cause**: `EditorControllerMigrator.extractCustomMethods()` only scanned the legacy `methods:` block. The `data: { ... }` block contains custom URL constants (e.g. `getCheckStatusURL`, `getCategoryURL`, `getInspectTypeURL`) that are used inside `getDefaultPageMeta()` via `this.getXxxURL` — these were never emitted as `readonly` class fields.
+
+**Files modified**:
+- `work-migration/migrationTools/EditorControllerMigrator.java` — added `FRAMEWORK_URL_KEYS` set (URLs handled by base class, never re-emit); added `extractDataUrlProperties(src)` that scans `data:` block for `xxxURL: '../module/method.html'` entries and converts them to `'module/method'`; added `appendReadonlyFields(content, fields)` that injects `readonly fieldName = value;` declarations after the class-opening line (idempotent); wired both into `migrate()` as step 4, into `migrateControllerFile()` as step 3, and into `previewMigration()` for dry-run output
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectOrderEditController.tsx` — added missing readonly URL fields: `preCheckSetCompleteURL`, `getCheckStatusURL`, `getCategoryURL`, `getInspectTypeURL`
+
+---
+
+### Update — QualityInspectOrderContent types created (2026-10-13)
+
+**Files created**:
+- `work2/IntelligentUI/src/types/logistics/QualityInspectOrderContent.ts` — missing type file that was causing the error on `this.fnSetWarehouseUUID` / `this.fnSetWarehouseAreaUUID` in `QualityInspectOrderEditController`. Defines `QualityInspectOrderUIModel` (extends `DocumentUIModel`), `QualityInspectMatItemUIModel` (extends `DocMatItemUIModel`), `QualityInspectMatItemServiceUIModel`, `QualityInspectOrderServiceUIModel`. Fields ported from `QualityInspectOrderManager.content` in legacy.
+
+---
+
+### Update — FieldConfig refControl support + fieldName optional (2026-10-13)
+
+**Files modified**:
+- `work2/IntelligentUI/src/controllers/PageMetaTypes.ts` — added `RefControlConfig` interface; made `FieldConfig.fieldName` optional (was required) to allow refControl-only entries (Separator, WarehouseAndAreaUnion, MaterialRegisteredUnit); added `refControl?: RefControlConfig` field to `FieldConfig`
+- `work2/IntelligentUI/src/controllers/ServiceEditController.ts` — added `.filter(field => field.fieldName)` before each `.map` over `fieldMetaList` to skip refControl-only entries; added `field.fieldName!` non-null assertions inside `_convertLegacyField` and `_convertEmbedListColumn` (called only after the filter); guarded `datePaths` loop with `&& field.fieldName`
+- `work2/IntelligentUI/src/controllers/ServiceListController.ts` — added `&& col.fieldName` to the filter before column `.map`; added `col.fieldName!` non-null assertion on `split`
+
+---
+
+### Update — WarehouseAndAreaUnion class rewrite (2026-10-13)
+
+**Files modified**:
+- `work2/IntelligentUI/src/components/control/WarehouseAndAreaUnion.tsx` — rewrote from plain React.FC (useState/useEffect + hardcoded Ant Design JSX) to TypeScript class `WarehouseAndAreaUnionController` + thin FC wrapper using `<AsyncField>`. Class ports all legacy Vue methods with original names: `getI18nConfig`, `getBaseKeyFieldName`, `getSubKeyFieldName`, `getInitBaseSelectConfig`, `getInitSubSelectConfig`, `getSelectFieldMetaList`, `getSubSelectFieldMetaList`, `getFieldMetaConfig`. All Vue `computed:` ported as TypeScript getters: `comWarehouseUidField`, `comWarehouseAreaUidField`, `comWarehouseIdField`, `comWarehouseNameField`, `comWarehouseAreaIdField`, `comWarehouseAreaNameField`, `comLabelWarehouseName`, `comLabelWarehouseId`, `comLabelWarehouseAreaId`, `comLabelWarehouseAreaName`, `comHideAreaId`, `comHideAreaName`. Vue `data()` ported as instance properties `label` and `constants`. Thin FC wires `handleWarehouseChange` (via `postLoadHandleModule` on warehouse select field meta) which fetches warehouse model and calls `asyncFieldRef.current?.updateConfig(...)` to reload area select options; `handleAreaChange` fetches area model similarly.
+
+---
+
+### Update — MaterialRegisteredUnit class rewrite (2026-10-13)
+
+**Files modified**:
+- `work2/IntelligentUI/src/components/control/MaterialRegisteredUnit.tsx` — rewrote to TypeScript class `MaterialRegisteredUnitController` mirroring legacy Vue structure exactly: same method names (`getI18nConfig`, `initSubComponents`, `disabledMaterialAttributesCore`, `setToBaseModule`, `getBaseKeyFieldName`, `getBaseSelectorType`, `getInitBaseSelectConfig`, `getSubKeyFieldName`, `getSubModuleUpdatedKeyValue`, `getInitSubSelectConfig`, `getSub2/3/4KeyFieldName`, `getInitSub2/3/4SelectConfig`, `hiddenSelectMaterial`, `hiddenDisplaySelectMaterial`, `hiddenSerialId`, `hiddenAmount`, `hiddenAmount2/3/4`, `getFieldMetaConfig`), TypeScript getters for all Vue computed (`disableOtherAttrFlag`, `comDisableMaterial`, `comDisableAmount`, `comDisableAmount2/3/4`), static `standardEditFieldMeta()` → `MaterialRegisteredUnitStandardFieldMeta` const; thin `MaterialRegisteredUnit` React FC wrapper instantiates class, calls `getFieldMetaConfig()`, applies `includedFieldMetaList` via `mergeFieldConfigure`, renders `<AsyncField>`; `handleMaterialChange` callback triggers unit-select reload via `asyncFieldRef.current?.updateConfig()`
+
+**TypeScript**: no new errors
+
+---
+
+### Update — ServiceManagerCopier: custom static method migration (2026-10-13)
+
+Extended `ServiceManagerCopier` to extract and append custom static methods from the legacy `***Manager.js` file, the same way `EditorControllerMigrator` handles controller custom methods.
+
+**Problem**: Custom static methods on the Manager (e.g. `getCheckStatusIconArray`, `formatCheckStatus`, `getInspectTypeArray`, `formatCategory`, `formatPriorityCode`, etc.) were silently dropped — the generator only produced the framework-standard methods.
+
+**Solution**: Added three new methods to `ServiceManagerCopier`:
+- `FRAMEWORK_MANAGER_METHODS` — set of method names already emitted by `generateManagerTs()`; these are skipped during extraction
+- `extractCustomManagerMethods(js, rootPascal)` — matches `XxxManager.foo = function(params) { body }` at file top-level (not inside object blocks); returns `Map<name → String[]{paramList, braceBody}>`
+- `convertCustomManagerMethodToTypeScript(name, paramsAndBody, rootPascal)` — converts each JS param to `param: unknown`, drops `"use strict"`, rewrites `var` → `const`, emits as `static foo(params): unknown { body }`
+- `appendCustomManagerMethods(content, converted)` — inserts before final `}` of class, idempotent (skips already-defined methods)
+
+`mainEntry()` now calls extract+convert+append between `generateManagerTs()` and writing the file.
+
+**Verified**: Dry-run on `QualityInspectOrderManager.js` correctly identifies 13 custom methods (`formatStatusClass`, `formatPriorityCode`, `formatStatus`, `getCheckStatusIconArray`, `formatCheckStatusClass`, `formatCheckStatus`, `getCategoryIconArray`, `formatCategory`, `formatCategoryClass`, `getInspectTypeArray`, `formatInspectType`, `formatInspectTypeClass`, `getI18nPropertyItemConfig`) and converts them faithfully.
+
+**Files modified**
+- `migrationTools/ServiceManagerCopier.java` — added `FRAMEWORK_MANAGER_METHODS`, `extractCustomManagerMethods()`, `convertCustomManagerMethodToTypeScript()`, `appendCustomManagerMethods()`; wired into `mainEntry()` after `generateManagerTs()`
+
+---
+
+### Update — QualityInspectOrderManager: 13 custom methods manually migrated (2026-10-13)
+
+Manually applied all 13 missing custom static methods to the existing `QualityInspectOrderManager.ts` (the migration tool extension above now auto-generates these for future runs, but the already-generated file needed a manual backfill).
+
+**Methods added**: `formatStatusClass`, `formatPriorityCode`, `formatStatus`, `getCheckStatusIconArray`, `formatCheckStatusClass`, `formatCheckStatus`, `getCategoryIconArray`, `formatCategory`, `formatCategoryClass`, `getInspectTypeArray`, `formatInspectType`, `formatInspectTypeClass`, `getI18nPropertyItemConfig`.
+
+`getI18nPropertyItemConfig` delegates to `getI18nSubItemConfig()` (the new-framework equivalent) with a TODO comment.
+
+**Files modified**
+- `work2/IntelligentUI/src/services/logistics/QualityInspectOrderManager.ts` — appended 13 custom static methods ported from `QualityInspectOrderManager.js` lines 292–662
+
+### Update — QualityInspectOrderEditController corruption fix + migration tool fn-callback support (2026-10-13)
+
+**Root cause**: `QualityInspectOrderEditController.tsx` had `getDefaultPageMeta()` duplicated (appeared twice), causing the class body to be structurally broken. `fnSetWarehouseUUID`/`fnSetWarehouseAreaUUID` ended up outside the class body, and multiple namespace errors (`ServiceMessageBarHelper`, `SectionCategory.***`, `DocumentConstants.QualityInspectOrder.status`, etc.) cascaded.
+
+**Files modified**
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectOrderEditController.tsx` — rewrote from scratch: single `getDefaultPageMeta()`, added missing `ServiceMessageBarHelper` import, moved `fnSetWarehouseUUID`/`fnSetWarehouseAreaUUID` inside the class as arrow fields before the method bodies, removed unused imports, fixed all structural errors
+- `work2/IntelligentUI/src/controllers/PageMetaTypes.ts` — three type fixes:
+  1. `FieldConfig.iconArray`: widened from `string` to `string | Array<{ id: unknown; iconClass: string }>` (legacy list columns pass actual icon arrays, not string method names)
+  2. `TabConfig.tabTitle`: made optional (`tabTitle?: string`) — legacy first tabs use `tabId` as the implicit label
+  3. `PageMeta.stepTutorialConfig`: added as optional typed field (type imported from `ServiceStepTutorialHelper`)
+- `work-migration/migrationTools/EditorControllerMigrator.java` — four improvements:
+  1. Added `MethodEntry` inner class (holds `params` + `body`) replacing bare `String` for method entries
+  2. Added `extractCustomMethodEntries()`: replaces `extractCustomMethods()` internally; also captures 12-space-indented `fn***` callbacks (e.g. `fnSetWarehouseUUID`) that were previously skipped
+  3. `convertCustomMethodToTypeScript()`: new signature includes `params` arg; generates typed arrow fields `name = (param: string): void => { ... }` instead of always `(): void`
+  4. Added `vm.$set(vm.content.XxxUIModel, 'field', value)` → two-line TS assignment conversion (needed for `fnSetWarehouseUUID`/`fnSetWarehouseAreaUUID` bodies)
+- `work-migration/migrationTools/EditorControllerMigrator.class` + `EditorControllerMigrator$MethodEntry.class` — recompiled
+
+### Update — ListControllerMigrator fieldType conversion + MethodEntry API update (2026-10-13)
+
+**Files modified**
+- `work-migration/migrationTools/ListControllerMigrator.java` — three changes:
+  1. Added `AbsInput.FIELDTYPE` → string literal conversions to `convertPageMetaToTypeScript()` (mirrors the editor migrator): `Select2` → `'select'`, `TextArea` → `'textarea'`, generic `AbsInput.FIELDTYPE.Xxx` → `'xxx'`, `datetime: true` → `fieldType: 'date'`
+  2. Updated `previewMigration()` to use `extractCustomMethodEntries()` + 4-arg `convertCustomMethodToTypeScript()` (required after EditorControllerMigrator API change in the previous update)
+  3. Updated `migrate()` to use `extractCustomMethodEntries()` + 4-arg `convertCustomMethodToTypeScript()`
+- `work-migration/migrationTools/ListControllerMigrator.class` — recompiled
+
+### Update — QualityInspectOrderListController duplication fix + list migrator patcher bug (2026-10-13)
+
+**Root cause**: `ListControllerMigrator.patchGetDefaultPageMeta` used a non-greedy regex `\\{.*?\\}` to find the return object span. For deeply nested objects, this matched the first `}` encountered (closing some nested sub-object), leaving the rest of the original return block intact after the replacement — causing `getDefaultPageMeta()` to appear duplicated in the output. The editor migrator had already been fixed with brace-depth counting; the list migrator had the same bug unfixed.
+
+**Files modified**
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectOrderListController.tsx` — rewrote from scratch:
+  - Removed duplicated `getDefaultPageMeta()` body (first partial copy at lines 64–180, second complete copy at 181–288 → keep only one)
+  - Added 4 missing readonly URL fields: `getCheckStatusURL`, `getCategoryURL`, `getInspectTypeURL`, `getRefDocTypeURL`
+  - Fixed `datetime: true` → `fieldType: 'date'` (migration tool now handles this but file predated the fix)
+  - Fixed `getDocumentType` return type `void` → `string`
+  - Fixed `processHandle`: `ServiceMessageHandlerHelper` doesn't exist in new UI → added TODO comment stub; `searchModel` local var → `this.searchContent`
+- `work-migration/migrationTools/ListControllerMigrator.java` — fixed `patchGetDefaultPageMeta` to use brace-depth counting (`extractBraceBlock`) instead of non-greedy `\\{.*?\\}` regex — same fix as `EditorControllerMigrator`
+- `work-migration/migrationTools/ListControllerMigrator.class` — recompiled
+
+### Update — getDocumentType is dead code on controllers in new UI (2026-10-14)
+
+**Finding**: In the legacy, every controller's `getDocumentType()` was just a shortcut override of the base mixin's implementation, which itself only forwarded to `this.getServiceManager().getDocumentType()`. The only consumer was `checkInvolveTaskStatus()` (not yet migrated). In the new UI, every manager already declares `static getDocumentType()`, making the controller-level method redundant.
+
+**Files modified**
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectOrderListController.tsx` — removed `getDocumentType` arrow field
+- `work-migration/migrationTools/EditorControllerMigrator.java` — added `"getDocumentType"` to `FRAMEWORK_METHODS` set so neither `EditorControllerMigrator` nor `ListControllerMigrator` (which delegates to the same set) will emit it as a custom method
+- `work-migration/migrationTools/EditorControllerMigrator.class` — recompiled
+
+### Update — QualityInspectPropertyItemController duplication fix + data() method exclusion (2026-10-14)
+
+**Root cause**: Same `patchGetDefaultPageMeta` brace-matching bug as previous controllers (already fixed for `ListControllerMigrator`; the editor migrator was already correct). Additionally, the legacy `data: function() { ... }` at 8-space indent was being captured by `extractCustomMethodEntries` and appended to the class as a `data = (): void => { return {...} }` arrow field — Vue lifecycle hook that must never be emitted.
+
+**Files modified**
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectPropertyItemController.tsx` — rewrote from scratch:
+  - Single clean `getDefaultPageMeta()` body (removed duplication)
+  - Added missing imports: `DocumentConstants`, `RefControlIds`
+  - Removed spurious `data = (): void => { ... }` (was Vue `data()` hook, not a class field)
+  - Added 5 missing `readonly` URL fields: `getPageHeaderModelListURL`, `getDocFlowListURL`, `searchStandardUnitURL`, `getPropCheckStatusURL`, `checkSplitItemServiceURL`
+  - Fixed `RefControl.Ids.Separator` → `RefControlIds.Separator`
+  - Added `content: unknown` type annotation to `callbackTemplate` parameter
+- `work-migration/migrationTools/EditorControllerMigrator.java` — added `"data"`, `"watch"`, `"computed"`, `"filters"`, `"components"`, `"mixins"` to `FRAMEWORK_METHODS` so Vue lifecycle/component hooks are never emitted as class members
+- `work-migration/migrationTools/EditorControllerMigrator.class` + `ListControllerMigrator.class` — recompiled
+
+### Update — callbackTemplate "${...}" placeholder TS warning fix (2026-10-14)
+
+**Finding**: `"${fieldName}"` string literals inside `callbackTemplate` function bodies are source-code templates — `AsyncControlElement.js` extracts the body via `func.toString()`, regex-replaces all `"${fieldName}"` with `fetchObjValueByPath(content, 'fieldName')`, then executes via `new Function()`. The strings are never evaluated as written. However TypeScript sees `"${successAmount}" === 0` as a string-to-number comparison and flags it.
+
+**Fix**: Cast `"${fieldName}"` to `unknown` when compared to a number: `("${successAmount}" as unknown) === 0`. This satisfies TS without changing the source text that `func.toString()` will extract (the cast is transparent to the regex rewriter at runtime).
+
+**Files modified**
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectPropertyItemController.tsx` — cast `"${successAmount}"` comparisons to `unknown` in `checkStatus` callbackTemplate; added explanatory comment about source-code templating
+- `work-migration/migrationTools/EditorControllerMigrator.java` — added regex in `convertEditorPageMetaToTypeScript` to auto-cast `"${fieldName}"` placeholders when compared to numeric literals (`=== 0`, `< 0`, `> 0`, etc.)
+- `work-migration/migrationTools/EditorControllerMigrator.class` — recompiled
+
+### Update — stepTutorialConfig migration verification + missing import fix (2026-10-14)
+
+**Finding**: `stepTutorialConfig` is **fully migrated** in the new UI framework:
+- `ServiceStepTutorialHelper.ts` is a complete 1:1 port of legacy `ServiceStepTutorialHelper` — all methods present (`initStepTutorial`, `checkStepTutorialActive`, `checkTutorialActiveCondition`, `loadTutorialUnion`, etc.)
+- `ServiceEditController.ts:1209-1235` implements `initStepTutorial()` which reads `getPageMeta().stepTutorialConfig`, calls `ServiceStepTutorialHelper.initStepTutorial()`, and is wired into `postUpdateUIModel()`
+- Notification messages flow to `ServiceMessageBarHelper.generateMessageBar()`; focused buttons publish to `addFocusedButtonHeader()` in `messageBarStore` which `ProcessButtonArray` subscribes to
+- `PageMetaTypes.ts` declares `stepTutorialConfig?: StepTutorialConfig` (added in this session)
+
+**Bug found**: `QualityInspectOrderEditController.tsx` used `ServiceMessageBarHelper.MSG_CATEGORY.INFO` at line 136 inside `stepTutorialConfig.notificationMessages` but was missing the import.
+
+**Files modified**
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectOrderEditController.tsx` — added missing `import { ServiceMessageBarHelper } from '@/controllers/ServiceMessageBarHelper'`
+
+### Update — QualityInspectOrder controller type fixes + PageMetaTypes enhancements (2026-10-15)
+
+**Context**: Continued from prior session fixing structural and type errors across all four QualityInspectOrder controller files.
+
+**Root cause of `iconArray` errors**: Manager static methods like `getCheckStatusIconArray()` return `unknown` (legacy migration). `FieldConfig.iconArray` and `ListColumnJson.iconArray` were typed too narrowly (`Array<{id, iconClass}>` or `string | Array<...>`). Since the framework consumes `iconArray` entirely at runtime, widened both to `unknown`.
+
+**Root cause of `processButtonMeta` type errors**: Migration tool emitted `this.saveModule`/`this.displayForEdit` as method references, but `ButtonMeta.callback`/`formatClass` expect `string` keys. Fixed in migrator.
+
+**Root cause of `callbackTemplate` arithmetic errors**: `"${x}" * 1 === 0` was not covered by the existing `as unknown` cast — needed `as unknown as number`. Fixed in migrator.
+
+**`QualityInspectPropertyItemUIModel` missing**: Added to `QualityInspectOrderContent.ts` with all fields from `QualityInspectPropertyItemControl.js`.
+
+**New fields added to `PageMetaTypes.ts`**: `callbackTemplateList?: unknown[]`, `sectionMetaList?: SectionMeta[]` (for flat-section item editors without tabs), `tabMetaList` made optional.
+
+**Files modified**
+- `work2/IntelligentUI/src/controllers/PageMetaTypes.ts` — `iconArray` widened to `unknown`; `tabMetaList` made optional; added `sectionMetaList?: SectionMeta[]`; added `callbackTemplateList?: unknown[]`
+- `work2/IntelligentUI/src/controllers/ListPageTypes.ts` — `ListColumnJson.iconArray` widened to `unknown`
+- `work2/IntelligentUI/src/types/logistics/QualityInspectOrderContent.ts` — added `QualityInspectPropertyItemUIModel`, `QualityInspectPropertyItemServiceUIModel`; added `qualityInspectPropertyItemUIModelList` to `QualityInspectMatItemServiceUIModel`
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectOrderEditController.tsx` — removed unused imports; cast `getInspectTypeArray()` call; fixed `titleIcon`→`tabIcon` on tab; replaced `this.label.batchAddMatList` with `i18n.t(...)`
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectOrderListController.tsx` — added missing URL fields; added `PageMetaCompound` return type; added `DocumentManagerFactory` import; fixed `processHandle` stub; removed unused import
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectMatItemController.tsx` — rewrote: added `DocumentConstants`/`ServiceMessageBarHelper` imports; fixed processButtonMeta strings; fixed `targetTab` cast; fixed `callbackTemplate` arithmetic casts; replaced `disableForCore` with TODO stub; replaced `width` with `minWidth`
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectPropertyItemController.tsx` — imported `QualityInspectPropertyItemUIModel` from types; added missing `checkSplitItemServiceURL`; fixed processButtonMeta strings; fixed `documentTab` with TODO; typed `callbackTemplate(content: unknown)`; fixed `"${successAmount}"` arithmetic casts
+- `work-migration/migrationTools/EditorControllerMigrator.java` — added `"${x}" * 1` arithmetic cast; typed `callbackTemplate(content: unknown)`; added `this.saveModule`/`this.exitModule`→`'saveModule'`/`'exitModule'` conversion; added `this.label.xxx`→`i18n.t(...)` conversion
+- `work-migration/migrationTools/EditorControllerMigrator.class` — recompiled
+
+### Update — Fix TDZ circular dependency in MaterialRegisteredUnit (2026-10-15)
+
+**Files created**
+- `work2/IntelligentUI/src/components/control/AsyncFieldConstants.ts` — extracted `AsyncFieldUpdatePriceField` and `AsyncFieldFieldHeader` constants into a leaf module with no imports, breaking the circular dependency chain
+
+**Files modified**
+- `work2/IntelligentUI/src/components/control/AsyncField.tsx` — removed inline constant declarations; added `export { AsyncFieldUpdatePriceField, AsyncFieldFieldHeader } from './AsyncFieldConstants'` for backward compatibility
+- `work2/IntelligentUI/src/components/control/MaterialRegisteredUnit.tsx` — changed `AsyncFieldUpdatePriceField` import source from `./AsyncField` to `./AsyncFieldConstants` to break the cycle
+
+### Update — QualityInspectOrderManager DocumentManagerFactory fix (2026-10-15)
+
+**Files modified**
+- `work2/IntelligentUI/src/services/logistics/QualityInspectOrderManager.ts` — added missing `import { formatDocTypeIconClass } from '@/services/DocumentManagerFactory'` and replaced three `DocumentManagerFactory.formatDocTypeIconClass(...)` call sites with the direct imported function to fix a ReferenceError at runtime
+
+### Update — QualityInspectOrder 404 URL fixes (2026-10-15)
+
+**Root cause**: The migration tool generated `getStatusMap`/`getPriorityMap` URL suffixes by appending `Map` to the field names, but the backend uses `getStatus`/`getPriorityCode`. Also `getRefDocType` never existed in any backend — it was a frontend URL declaration with no corresponding backend endpoint.
+
+**Fix**:
+- Frontend: corrected `getStatusURL` → `getStatus`, `getPriorityCodeURL` → `getPriorityCode` in both list and edit controllers
+- Backend: added missing `getDocumentTypeMap` endpoint to `QualityInspectOrderEditorController` (calls existing `qualityInspectOrderManager.initDocumentTypeMap(lanCode)`)
+- Frontend: `getRefDocTypeURL` now points to `qualityInspectOrder/getDocumentTypeMap`
+
+**Files modified**
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectOrderListController.tsx` — fixed getStatusURL, getPriorityCodeURL, getRefDocTypeURL
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectOrderEditController.tsx` — fixed getStatusURL, getPriorityCodeURL
+- `work2/IntelligentPlatform/src/main/java/com/company/IntelligentPlatform/logistics/dto/QualityInspectOrderEditorController.java` — added getDocumentTypeMap endpoint
+
+### Update — Column label lastSubPath fallback ported to ServiceListController (2026-10-15)
+
+**Finding**: The legacy `ServiceDataTableFrame._processFieldLabel` stripped the dotted prefix from `fieldName` (e.g. `qualityInspectMatItemUIModel.checkStatus` → `checkStatus`) before looking up the label. The new UI was passing the full dotted path to `resolveKey`, which always failed to find a translation → blank column titles unless `labelKey` was explicitly set.
+
+**Fix**: Added `resolveColumnLabelKey(col, index)` method to `ServiceListController` that mirrors the legacy 3-step logic:
+1. Explicit `labelKey` → use as-is
+2. `index === 0` → `'index'` (legacy special-case for first column)
+3. Otherwise: strip prefix up to last `.` from `fieldName` → use last segment as the key
+
+Applied the same lastSubPath fallback in all three label-resolution sites in `ServiceListController.ts`:
+- `buildColumns()` — EMBEDLIST column titles
+- `buildSearchFields()` — search tab field labels
+- `extendDocSearchTabFieldMeta()` — fieldLabel pre-resolution
+
+**Result**: `labelKey` is now optional for EMBEDLIST columns with dotted `fieldName` paths — consistent with legacy behavior.
+
+**Files modified**
+- `work2/IntelligentUI/src/controllers/ServiceListController.ts` — added `resolveColumnLabelKey()`; applied lastSubPath fallback in `buildColumns()`, `buildSearchFields()`, `extendDocSearchTabFieldMeta()`
+
+### Update — resolveFieldLabelKey extracted to ServiceUtilityHelper (2026-10-15)
+
+**Change**: Extracted the lastSubPath label-key fallback logic from `ServiceListController` into a dedicated exported function `resolveFieldLabelKey` in `ServiceUtilityHelper.ts` — mirroring legacy `ServiceUtilityHelper.getDefLabelFieldMeta`'s key-selection logic as a reusable utility.
+
+**Signature**:
+```ts
+export function resolveFieldLabelKey(
+    fieldName: string | undefined,
+    labelKey: string | undefined,
+    index?: number,
+): string
+```
+Priority: explicit `labelKey` → `index === 0` → `getLastSubPath(fieldName)` → `fieldName`.
+
+`ServiceListController` now delegates to this function in all three label-resolution sites (`resolveColumnLabelKey`, `buildSearchFields`, `extendDocSearchTabFieldMeta`), keeping no inline logic.
+
+**Files modified**
+- `work2/IntelligentUI/src/services/ServiceUtilityHelper.ts` — added `resolveFieldLabelKey` export
+- `work2/IntelligentUI/src/controllers/ServiceListController.ts` — replaced all inline lastSubPath logic with `resolveFieldLabelKey` calls; imported `resolveFieldLabelKey`
+
+### Update — QualityInspectOrderList runtime fixes (2026-10-16)
+
+Two runtime issues fixed in the QualityInspectOrder list page.
+
+**Issue 1 — Edit icon missing, uuid shown as plain text**
+
+`AsyncEmbeddedListSection` (Mode B / list page) builds the edit-icon actions column using
+`rawFieldMetaList[0].fieldName` as the UUID path. This assumes the first field in `fieldMetaList`
+is the uuid field marked `hidden: true`. `QualityInspectOrderListController` was missing
+`hidden: true as const` on its uuid field, so the uuid was rendered as a visible column instead
+of being hidden, and the edit icon was absent.
+
+Root cause: all other list controllers (Inquiry, PurchaseRequest, InboundDelivery, etc.) already
+have `hidden: true as const` on their uuid field — this one was migrated without it.
+
+**Issue 2 — Columns too narrow / no horizontal scroll on wide tables**
+
+`AsyncEmbeddedListSection` already had `scroll={{ x: true }}` but Ant Design ProTable's
+`x: true` is treated as `x: undefined` in some versions (it doesn't force `max-content`).
+Changed to `scroll={{ x: 'max-content' }}`, which forces the table to take the natural width of
+all columns and renders a horizontal scrollbar when the total width exceeds the container.
+This fix applies to **all** list pages (the scroll prop is in the shared component).
+
+**Files modified**
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectOrderListController.tsx` — added `labelKey: 'id', hidden: true as const` to the uuid field (first entry in `fieldMetaList`)
+- `work2/IntelligentUI/src/components/page/AsyncEmbeddedListSection.tsx` — changed `scroll={{ x: true }}` to `scroll={{ x: 'max-content' }}` in the Mode B ProTable
+
+### Update — AsyncField per-field inputClass support for width override (2026-10-16)
+
+**Problem**: `QualityInspectOrderEditController` (and any other controller) sets `inputClass: 'col-md-6'`
+on the outer field meta for a `WarehouseAndAreaUnion` `refControl` entry.
+In the legacy Vue system, this `inputClass` controlled the Bootstrap column wrapper width for that
+specific field, overriding the section-wide default (usually `col-md-4`).
+
+In the new UI, `AsyncField` was applying a single `fieldColClass` (derived from its own `colClass`
+prop, defaulting to `col-md-4`) to ALL fields — ignoring per-field `inputClass` values entirely.
+This meant the warehouse block always rendered at `col-md-4` (one-third width) instead of the
+intended `col-md-6` (half width).
+
+**Fix**: `AsyncField.tsx` now reads the per-field `inputClass` from each field meta entry and uses
+it as the wrapper `<div>` class when present, falling back to `fieldColClass` when not set.
+This applies to both standard `InputFieldUnion` fields and `RefControl` fields.
+
+**Files modified**
+- `work2/IntelligentUI/src/components/control/AsyncField.tsx` — per-field `inputClass` override
+  applied to wrapper `div` for both visible standard fields and refControl fields
+
+### Update — EditorControllerMigrator: EMBEDLIST fieldName stripping + listSubPath injection (2026-10-16)
+
+**Problem**: Legacy editor JS stores EMBEDLIST column `fieldName`, `fieldKey`, and `uuidFieldName`
+values with the item UIModel prefix (e.g. `'qualityInspectMatItemUIModel.fieldName'`). The migrator
+was not stripping this prefix, nor was it injecting the required `listSubPath` key into EMBEDLIST
+sections on document root editor pages.
+
+**Fix**: Two new rules added to `convertEditorPageMetaToTypeScript` in `EditorControllerMigrator.java`:
+1. Strip `****UIModel.` prefix from `fieldName`, `fieldKey`, `uuidFieldName` string values everywhere.
+2. Call `injectListSubPath()` — a new helper that scans for `fieldMetaList:` inside EMBEDLIST sections
+   (identified by `EMBEDLIST` text in the enclosing `{}`) and injects
+   `listSubPath: XxxManager.getItemNodeSubPath(),` before it when absent.
+   Non-EMBEDLIST sections and sections that already have `listSubPath` are left unchanged.
+
+**Files modified**
+- `work-migration/migrationTools/EditorControllerMigrator.java` — added fieldName/fieldKey/uuidFieldName
+  UIModel-prefix stripping regex + `injectListSubPath()` helper method
+- `work-migration/migrationTools/EditorControllerMigrator.class` — recompiled
+
+### Update — WarehouseAndAreaUnion not rendering in QualityInspectOrder edit page (2026-10-16)
+
+**Root cause**: `AsyncField.tsx` passed the full module `parentContent` directly to `RefControl`, ignoring `parentContentPath`. `WarehouseAndAreaUnion` uses `valueContent` to read `refWarehouseUUID`/`refWarehouseAreaUUID`, so it looked in the wrong object level and found nothing to display.
+
+**Files modified**
+- `work2/IntelligentUI/src/components/control/AsyncField.tsx` — when rendering `RefControl` fields, resolve `parentContent[parentContentPath]` sub-object (same nesting level as `buildNamePath` uses for form fields); fixes all `refControl` fields in sections with a non-empty `parentContentPath` (e.g. WarehouseAndAreaUnion, MaterialRegisteredUnit)
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectOrderEditController.tsx` — corrected prop name `addEmptyValue` → `addEmptyFlag` (matches `WarehouseAndAreaUnionProps`)
+
+#### Update log — 2026-10-16 (WarehouseAndAreaUnion init value fix)
+
+**Root cause (second layer)**: Even with the correct `parentContent` sub-object now flowing to `WarehouseAndAreaUnion`, the warehouse select still showed nothing because `SelectField.resolveFieldInitValue()` resolves init value via `fieldNameOrPath` = `'refWarehouseName'` (the display-text field name), which reads the warehouse *name* string from content — not the UUID. The UUID lives at `refWarehouseUUID` (`fieldKey`). The legacy `SubSelectUnion.processInitSelectConfigCore` explicitly passed `initValue: vm.getValueFromFieldMeta(keyFieldName)` (reading by `fieldKey`/UUID field). The React port omitted this entirely.
+
+**Fix**: `WarehouseAndAreaUnion.getSelectFieldMetaList()` and `getSubSelectFieldMetaList()` now seed `settings.initValue` directly from `valueContent[comWarehouseUidField]` / `valueContent[comWarehouseAreaUidField]`. `SelectField.resolveFieldInitValue` picks this up via `settings['initValue']` (highest-priority path), bypassing the broken `fieldNameOrPath` lookup.
+
+**Also fixed**: removed `addEmptyFlag: true` from `QualityInspectOrderEditController` — the editor must pre-select the saved warehouse, not offer a blank option.
+
+**Files modified**
+- `work2/IntelligentUI/src/components/control/WarehouseAndAreaUnion.tsx` — added `initValue` seeded from `valueContent` in both `getSelectFieldMetaList()` and `getSubSelectFieldMetaList()`
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectOrderEditController.tsx` — removed `addEmptyFlag: true` from warehouse RefControl paras
+
+#### Update log — 2026-10-16 (WarehouseAndAreaUnion — mount trigger + postUpdate on data arrive)
+
+**Root cause (third layer — real fix):**
+1. `SelectField` has no mount `useEffect` — it only fetches options when called imperatively via `postUpdate`. Fields in the normal `childRefs` tree get this from the parent page's `postUpdate` cycle, but `WarehouseAndAreaUnion`'s inner `SelectField`s are in `AsyncField`'s `refControlFields` bucket which is **outside** that tree — so they never fire.
+2. Even if options load, `initValue` from `valueContent[refWarehouseUUID]` is empty on first render because the page data arrives asynchronously after mount. The `initValue` seeding from the previous fix was correct in concept but ran too early.
+
+**Fix:**
+- `SelectField.tsx` — added `useEffect([absInput.coreUUID])` that calls `loadMetaData()` on mount when `getMetaDataUrl` is present (mirrors legacy `AsyncControlElement.mounted()`). Self-starting: works regardless of whether `postUpdate` propagates to this field.
+- `WarehouseAndAreaUnion.tsx` — added `useEffect([currentWarehouseUuid])` that calls `asyncFieldRef.current?.postUpdate()` whenever the warehouse UUID in `valueContent` transitions from empty to populated. By that time the component has re-rendered with the correct `initValue` in `fieldMeta.settings`, so `loadMetaData()` picks it up and pre-selects the saved warehouse. Mirrors `SubSelectUnion.postUpdate()` triggered from the parent page's `postUpdate` cycle.
+
+**Files modified**
+- `work2/IntelligentUI/src/components/control/SelectField.tsx` — mount `useEffect` to self-start option loading
+- `work2/IntelligentUI/src/components/control/WarehouseAndAreaUnion.tsx` — `useEffect` watching warehouse UUID to re-trigger `postUpdate` after page data arrives; import `useEffect`
+
+### Update — Separator refControl not rendering (2026-10-16)
+
+**Problem**: `{ refControl: { id: RefControlIds.Separator } }` in `QualityInspectOrderEditController` was producing no visible separator at runtime, even though `RefControl` and `AsyncField` were correctly wired.
+
+**Root causes** (two):
+1. `.lean-hr-seperate.header-offset` compound rule was missing from `overrides.scss` — only the base `.lean-hr-seperate` rule was ported. Legacy `core.css:359-364` defines the variant with `margin-top:0; margin-bottom:15px`.
+2. The separator `fieldMeta` entry had no `inputClass`, so `AsyncField` wrapped it in the default `col-md-4`, restricting the divider to 1/3 of the row width.
+
+**Files modified**
+- `work2/IntelligentUI/src/styles/overrides.scss` — added `.lean-hr-seperate.header-offset` rule
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectOrderEditController.tsx` — added `inputClass: 'col-md-12'` to separator entry
+
+### Update — AsyncField renders refControl fields after all standard fields (2026-10-16)
+
+**Problem**: `refControl` separator entries (and all other refControl widgets) were rendered after all standard fields, not at their declared position. The root cause was splitting the field list into two separate arrays (`visibleFields` and `refControlFields`) and iterating them sequentially — destroying declaration order.
+
+**Fix**: Replaced the two-pass approach with a single `rawFieldMetaList.map()` that branches per-item on `checkRefControl` vs `checkStandardField`. Separator specifically gets `w-100` breaks before and after plus `col-md-12` wrapper so it always spans the full row, independent of any per-entry `inputClass`.
+
+**Files modified**
+- `work2/IntelligentUI/src/components/control/AsyncField.tsx` — unified single-pass render loop; separator always full-width
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectOrderEditController.tsx` — reverted `inputClass: 'col-md-12'` on separator (handled centrally in AsyncField now)
+
+### Update — QualityInspectMatItemEditPage missing fields fix (2026-10-16)
+
+**Problem**: The `QualityInspectMatItemEditPage` rendered an empty form — no fields at all in the first tab. The root cause was that the first section in the `qualityInspectMatItem` tab had `sectionCategory: SectionCategory.EDIT` but no `fieldMetaList`. The `getSectionFieldMetaList()` function returned `[]` for that section, so `AsyncEditUnion` rendered nothing.
+
+**Fix**: Ported the full `fieldMetaList` from the legacy `QualityInspectOrderManager.getItemControlConfig()` into the first tab's section meta in `QualityInspectMatItemController`. Added missing i18n keys to both en/zh locale files.
+
+**Fields added** (matching legacy `getItemControlConfig()`):
+- `MaterialRegisteredUnit` refControl with `productionBatchNumber` + `packageStandard` extra fields
+- `itemStatus` (select, disabled, from `getStatusURL`)
+- `itemCheckStatus` (select, from `getItemCheckStatusURL`)
+- `itemInspectType` (select, disabled, from `getItemInspectTypeURL`)
+- `amount`, `sampleAmount`, `sampleRate`, `checkTimes` (number fields)
+- Two `WarehouseAndAreaUnion` refControls (main warehouse + waste warehouse), with Separator dividers
+- `failAmount`, `successAmount` (number fields)
+
+**Files modified**
+- `work2/IntelligentUI/src/pages/logistics/qualityInspectOrder/QualityInspectMatItemController.tsx` — replaced empty EDIT section with full `fieldMetaList` from legacy `getItemControlConfig()`; added `RefControlIds` and `MaterialRegisteredUnitStandardFieldMeta` imports
+- `work2/IntelligentUI/src/i18n/locales/en/logistics/QualityInspectOrder.json` — added missing `qualityInspectMatItem` keys: `qualityInspectMatItemSection`, `attachmentSection`, `qualityInspectPropertyItemSection`, `itemStatus`, `itemCheckStatus`, `itemInspectType`, `amount`, `sampleAmount`, `sampleRate`, `checkTimes`, `failAmount`, `successAmount`, warehouse fields, parent doc fields
+- `work2/IntelligentUI/src/i18n/locales/zh/logistics/QualityInspectOrder.json` — same keys added in Chinese
+
+### Update — Fix 404 on doc action submit (2026-10-17)
+
+Root cause: `PurchaseContractEditController` was missing `getExecuteDocActionURL()`. The
+base-class default returns `''`, so `confirmToExecute()` built the URL as `/api/` and got
+a 404 from the dev proxy.
+
+**Files modified**
+- `work2/IntelligentUI/src/pages/logistics/purchaseContract/PurchaseContractEditController.tsx` — added `getExecuteDocActionURL()` returning `'purchaseContract/executeDocAction'`
+
+### Update — Fix WarehouseAndAreaUnion rendering in DocAction modal and editor pages (2026-10-17)
+
+Root causes:
+1. **No warehouse/area selection in deliveryDone modal** — `RefControl.tsx` passed string path literals (`'cache.targetDocument'`, `'label'`) directly to `WarehouseAndAreaUnion` instead of resolving them against `parentContent`. Needed a path resolver that doesn't skip `'label'` segments (unlike the existing `fetchObjValueByPath` utility which skips `'label'`).
+2. **No labels on warehouse/area fields** — `InboundDeliveryMultiSelect.label.refWarehouseName` and `refWarehouseAreaId` were empty because `InboundDeliveryManager` (which registers the i18n namespace) is not imported on the PurchaseContract page. Fixed by self-registering the namespace and adding a `loadI18nLabels()` override.
+3. **Warehouse unit not spanning full row** — `getConfigSectionMeta()` lacked `inputClass: 'col-md-12'` and `newRow: true` on the refControl field entry.
+4. **Raw UUID values shown in WarehouseAndAreaUnion selects (QualityInspect + general)** — `AbsInput.meta.settings` was initialised from `fieldMeta.settings` at mount but never re-synced when the `fieldMeta` prop changed. So when `fieldMeta.settings.initValue` was updated (new warehouse UUID after async page load), `SelectField.getSelectSettings()` still saw the stale empty `initValue`, fell back to the field's form value (a name string), found no matching option (options use UUID as value), and displayed the raw string.
+5. **warehouseUidField path too long** — legacy `paras` used full dot-paths like `'cache.targetDocument.refWarehouseUUID'` as keys into `valueContent`. Since `valueContent` is already resolved to `cache.targetDocument`, the keys must be short field names only.
+
+**Files modified**
+- `work2/IntelligentUI/src/components/control/RefControl.tsx` — added `resolveParasValue()` (simple dot-path traversal, no special-case skipping) and `resolveParas()` to resolve `valueContent`/`labelObject` string paths in `paras` against `parentContent` before passing to `WarehouseAndAreaUnion`
+- `work2/IntelligentUI/src/components/doc/supplyChain/InboundDeliveryMultiSelect.ts` — fixed field names in `getConfigSectionMeta().paras` to short names; added `inputClass: 'col-md-12'` and `newRow: true`; added `loadI18nLabels()` override to populate warehouse labels; added self-registration of `inboundDelivery` i18n namespace via `i18n.addResourceBundle()`
+- `work2/IntelligentUI/src/i18n/locales/en/logistics/InboundDelivery.json` — added `refWarehouseName` and `refWarehouseAreaId` keys under `inboundDelivery` section
+- `work2/IntelligentUI/src/i18n/locales/zh/logistics/InboundDelivery.json` — added `refWarehouseName` and `refWarehouseAreaId` keys under `inboundDelivery` section
+- `work2/IntelligentUI/src/components/control/AbsInput.tsx` — updated `fieldMeta` watch `useEffect` to also sync `meta.settings` from `fieldMeta.settings`, ensuring `SelectField.getSelectSettings()` sees updated `initValue` after a postUpdate cycle
+- `work2/IntelligentUI/src/components/control/WarehouseAndAreaUnion.tsx` — updated `useEffect` comment to explain the timing mechanism (AbsInput settings sync makes postUpdate work correctly)
+
+### Update — Fix SelectField not re-loading when initValue arrives late (2026-10-17)
+
+Root cause: `SelectField` only called `loadMetaData()` once on mount (dep: `absInput.coreUUID`).
+When `WarehouseAndAreaUnion` rebuilt `fieldMetaList` after async page data arrived (now with
+`initValue = warehouseUUID`), the `fieldMeta` prop updated but `SelectField` never re-fetched
+options, leaving the raw UUID displayed with no pre-selection.
+
+Fix: Added a second `useEffect` in `SelectField` that watches
+`fieldMeta.settings.initValue` directly. When it changes from `undefined` to a UUID,
+`loadMetaData()` re-runs, fetches the options list, and pre-selects the correct item.
+
+**Files modified**
+- `work2/IntelligentUI/src/components/control/SelectField.tsx` — added `useEffect([initValueFromSettings, absInput.coreUUID])` that calls `loadMetaData()` when `initValue` becomes non-empty after mount
+
+### Update — Fix WarehouseAndAreaUnion: wrong ProForm field name + label resolution (2026-10-17)
+
+Two root causes:
+
+1. **Wrong ProForm field name for warehouse/area selects**: `getSelectFieldMetaList()` used
+   `fieldName: 'refWarehouseName'` (the display-text field) as the ProForm binding. AntD's
+   ProForm reads `parentContent.refWarehouseName` (a warehouse name string) as the initial
+   value and tries to match it against option `value` fields (UUIDs) — no match → raw string
+   shown. Fix: changed `fieldName` to `vm.comWarehouseUidField` (the UUID key field) so
+   ProForm reads the UUID, which matches the option `{value: uuid, label: warehouseId}`.
+   Same fix applied to area select (`comWarehouseAreaUidField`). Removed the now-redundant
+   `fieldKey` from both select FieldMeta entries.
+
+2. **`labelObject: 'label'` not resolved in RefControl**: Legacy paras use
+   `labelObject: 'label'` meaning "the controller instance's `.label` property". `resolveParas`
+   tried to resolve `'label'` as a dot-path against `parentContent` (the form data), found
+   nothing, and returned the string `'label'` unchanged — which was then passed as
+   `labelObject` to `WarehouseAndAreaUnion`, causing all label lookups to fail. Fix: updated
+   `resolveParas` to accept a `fallbackLabelObject` parameter; when the resolved value is the
+   same as the original string (path not found), it falls back to the `labelObject` prop that
+   `RefControl` already received from the parent (which is `controller.label` in the modal, the
+   correct translated labels object).
+
+**Files modified**
+- `work2/IntelligentUI/src/components/control/WarehouseAndAreaUnion.tsx` — `getSelectFieldMetaList()` and `getSubSelectFieldMetaList()`: changed `fieldName` to UUID key fields; removed obsolete `fieldKey`
+- `work2/IntelligentUI/src/components/control/RefControl.tsx` — `resolveParas()` now takes `fallbackLabelObject`; when `labelObject` path can't be resolved, falls back to the passed-in label object; both call sites updated
+
+---
+
+### Update — Add missing entity constructors to fix NPE on serviceEntityName (2026-10-17)
+
+**Root cause**: `ServiceUIModuleProxy.filterParaByNodeInstId()` called `getNodeInstId()` on a `ServiceModuleConvertPara`, which internally requires the entity's `serviceEntityName` field to be set. All `DocumentContent` subclasses were missing no-arg constructors, so `serviceEntityName` remained `null` after instantiation, causing a `NullPointerException`.
+
+**Pattern**: Each entity class needs a constructor that sets `nodeName = NODENAME`, `serviceEntityName = SENAME`, and sensible field defaults (status, priorityCode, category, etc.) — identical to the legacy projects.
+
+**Files modified** — constructor added to each:
+- `src/main/java/.../logistics/model/QualityInspectOrder.java` — sets nodeName, serviceEntityName, priorityCode, status, checkStatus, category, inspectType
+- `src/main/java/.../logistics/model/Inquiry.java` — sets nodeName, serviceEntityName, priorityCode, status
+- `src/main/java/.../logistics/model/InventoryCheckOrder.java` — sets serviceEntityName, nodeName, status
+- `src/main/java/.../logistics/model/PurchaseContract.java` — sets nodeName, serviceEntityName, priorityCode, status
+- `src/main/java/.../logistics/model/PurchaseRequest.java` — sets nodeName, serviceEntityName, priorityCode, status
+- `src/main/java/.../logistics/model/PurchaseReturnOrder.java` — sets nodeName, serviceEntityName, priorityCode, status
+- `src/main/java/.../logistics/model/WasteProcessOrder.java` — sets nodeName, serviceEntityName, priorityCode, status, processType
+- `src/main/java/.../logistics/model/WarehouseStore.java` — sets nodeName, serviceEntityName, priorityCode, status
+- `src/main/java/.../logistics/model/WarehouseStoreItemLog.java` — sets nodeName, serviceEntityName
+- `src/main/java/.../logistics/model/InboundDelivery.java` — sets serviceEntityName, nodeName, freightChargeType
+- `src/main/java/.../logistics/model/OutboundDelivery.java` — sets serviceEntityName, nodeName, freightChargeType
+- `src/main/java/.../finance/model/FinAccount.java` — sets serviceEntityName, nodeName, auditStatus, verifyStatus, recordStatus, financeTime, locks, adjustDirection
+- `src/main/java/.../production/model/BillOfMaterialOrder.java` — sets nodeName, serviceEntityName, status, leadTimeCalMode
+- `src/main/java/.../production/model/ProductionOrder.java` — sets nodeName, serviceEntityName, status, doneStatus, category, orderType
+- `src/main/java/.../production/model/ProductionPlan.java` — sets nodeName, serviceEntityName, status, category, initTimeMode
+- `src/main/java/.../production/model/ProdPickingOrder.java` — sets nodeName, serviceEntityName, status, category, priorityCode, processType
+- `src/main/java/.../salesDistribution/model/SalesContract.java` — sets nodeName, serviceEntityName, priorityCode, status, signDate
+- `src/main/java/.../salesDistribution/model/SalesForcast.java` — sets nodeName, serviceEntityName, priorityCode, status
+- `src/main/java/.../salesDistribution/model/SalesReturnOrder.java` — sets nodeName, serviceEntityName, priorityCode, status
+
+---
+
+### Update — DocFlowWidgetArray QualityInspectOrder second card not rendering (2026-10-18)
+
+**Root cause**: `QualityInspectOrderManager` was declared as `declare const` stub in `DocumentManagerFactory.ts` instead of being properly imported. At runtime `getDocumentManagerDef` caught the `ReferenceError` and returned `undefined`, causing `processDocFlowList` to silently skip the QualityInspectOrder entry and render only the first doc-flow card.
+
+**Files modified**:
+- `src/services/DocumentManagerFactory.ts` — replaced `declare const QualityInspectOrderManager` stub with a real import; added `as unknown as DocumentManagerInstance` casts on lines 448 and 532 to match existing pattern for other managers
+- `src/services/logistics/QualityInspectOrderManager.ts` — fixed `getStatusIconArray` to use correct status keys (`INPROCESS`, `TESTDONE`, `PROCESSDONE`) instead of wrong generic ones (`APPROVED`, `SUBMITTED`, `REJECT_APPROVAL`); added `labelKey` to `checkDate` field meta; removed unused `DocumentContentProp` import
+
+### Update — QualityInspectMatItem propertyItem EMBEDLIST table empty (2026-10-18)
+
+**Problem**: The "Quality Inspect Property Item" tab table inside `/logistics/qualityInspectMatItem/:uuid/edit` rendered empty even though `fetched` in `useServiceEntityEditController` had 3 property item entries. The `<tbody>` showed only a "No data" placeholder.
+
+**Root cause**: `useItemEditController` — used by all line-item editors including `QualityInspectMatItemEditPage` — hardcoded `itemDataSource: []` and `setItemDataSource: () => {}` in the deps it passed to `buildController`. `AsyncEmbeddedListSection` (Mode A) reads `pageMeta.itemsTable.dataSource`, which is bound to this `itemDataSource`. Since it was always `[]`, the EMBEDLIST table always showed empty regardless of what the API returned.
+
+Document-level editors (`useDocumentEditController`) already had an `onLoaded` + `extractItems` mechanism that populated `itemDataSource` after fetch. Item editors lacked this.
+
+**Fix**:
+1. Added optional `extractItems` field to `ItemEditControllerConfig<TServiceUIModel, TController, TItem>` in `useItemEditController.ts` — mirrors `DocumentEditControllerConfig.extractItems`.
+2. Changed `useItemEditController` to own `itemDataSource`/`setItemDataSource`/`itemEditableKeys` state (previously those were hardcoded constants `[]` / no-ops).
+3. Wired `onLoaded` to call `extractItems` and populate that state atomically before `loading` clears.
+4. Added `extractItems` to `useQualityInspectMatItemController.ts` — extracts `qualityInspectPropertyItemUIModelList` from the fetched `QualityInspectMatItemServiceUIModel`.
+
+**Files modified**:
+- `src/composables/useItemEditController.ts` — added `extractItems` optional config, added `useState` for itemDataSource/itemEditableKeys, wired `onLoaded`, added `TItem` as third generic param with default `unknown`
+- `src/pages/logistics/qualityInspectOrder/useQualityInspectMatItemController.ts` — added `QualityInspectPropertyItemServiceUIModel` import, added 3rd type param, added `extractItems` to config
+
+### Update — Fix MorphDynaBean ClassCastException on nested ServiceUIModule list deserialization (2026-10-18)
+
+**Problem**: Saving an Inquiry threw:
+```
+MorphDynaBean cannot be cast to SEUIComModel
+```
+at `ServiceUIModuleProxy.setSubUIModelListValueWrapper` line 2754.
+
+**Root cause**: `generateParseModelClassMap` in `ServiceBasicUtilityController` only collected list field sub-types from the top-level UI model class. When a list element is itself a `ServiceUIModule` (e.g. `InquiryMaterialItemServiceUIModel`) containing its own sub-lists (e.g. `List<InquiryMaterialItemAttachmentUIModel>`), those nested list element types were never added to the json-lib classMap. json-lib fell back to deserializing them as `MorphDynaBean`, causing the cast failure when the proxy later processed them.
+
+**Fix**: Replaced the flat loop in `generateParseModelClassMap` with a recursive helper `collectListFieldsRecursive` that walks into each `ServiceUIModule` sub-type to collect all nested list field mappings. A `visited` set prevents infinite loops on circular structures.
+
+**Files modified**:
+- `src/main/java/com/company/IntelligentPlatform/platform/controller/ServiceBasicUtilityController.java` — replaced `generateParseModelClassMap` flat loop with recursive `collectListFieldsRecursive` helper
+
+---
+
+### Update — QualityInspectMatItem property-item panel and edit-button fix (2026-10-18)
+
+**Problem 1**: Clicking the quickEdit (pencil) button on the property item table inside `QualityInspectMatItemEditPage` showed no panel because:
+- `QualityInspectMatItemEditPage` rendered `AsyncEditorPage` directly without a `PanelRegistryProvider`, so `inspectPropertyItemPanel` was never registered.
+- `QualityInspectPropertyItemPanel` was never mounted on the page.
+
+**Problem 2**: Clicking the edit (green pencil) button on the property item table navigated to a 404 URL like `/logistics/qualityInspectOrder/:uuid/qualityInspectMatItem/:itemUuid/edit` because:
+- `QualityInspectMatItemController.navigateToItem()` inherited the base implementation that strips the last segment of `getBasePath()` = `/logistics/qualityInspectOrder/${parentUUID}/edit`, producing the wrong nested URL.
+- No route existed for `logistics/qualityInspectPropertyItem/:uuid/edit`.
+
+**Fix**:
+1. Refactored `QualityInspectMatItemEditPage` into a body component + outer wrapper: outer wraps in `PanelRegistryProvider`; body calls `usePanelRegistration('inspectPropertyItemPanel')` and mounts `QualityInspectPropertyItemPanel`, also provides `ControllerVmContext`.
+2. Added `override navigateToItem()` in `QualityInspectMatItemController` to navigate directly to `QualityInspectOrderManager.getDefaultDocumentSubItemEditorPage()` (= `/logistics/qualityInspectPropertyItem`).
+3. Added route `logistics/qualityInspectPropertyItem/:uuid/edit` → `QualityInspectPropertyItemEditPage` to the router.
+
+**Files modified**:
+- `src/pages/logistics/qualityInspectOrder/QualityInspectMatItemEditPage.tsx` — refactored to add PanelRegistryProvider, ControllerVmContext, and QualityInspectPropertyItemPanel
+- `src/pages/logistics/qualityInspectOrder/QualityInspectMatItemController.tsx` — added `override navigateToItem()` to navigate to property item edit page
+- `src/router/index.tsx` — added import of `QualityInspectPropertyItemEditPage` and route `logistics/qualityInspectPropertyItem/:uuid/edit`
+
+### Update — MaterialRegisteredUnit width + labels (2026-10-19)
+
+**Problem**: The material SKU unit on the QualityInspectMatItem edit page had two UI issues:
+1. The entire unit only covered `col-md-4` width even though it has `class=row` — because `AsyncField` wrapped every `refControl` entry in `fieldColClass` (default `col-md-4`), constraining the inner row.
+2. Labels were missing — the component showed raw field names instead of i18n labels.
+
+**Root cause**:
+1. `MaterialRegisteredUnit` and `WarehouseAndAreaUnion` render their own inner `<div class="row">` and must span the full section width. In the legacy, these Vue components were always placed in a `col-md-12` context; the new `AsyncField` was incorrectly applying the same `col-md-4` wrapper it uses for single fields.
+2. The new `MaterialRegisteredUnit` had no default label loading. In the legacy, `SubSelectUnion.setI18nProperties()` called `MaterialStockKeepUnitManager.getI18nRootConfig()` to populate `vm.label` from i18n. The new port omitted this step, leaving `labelObject` empty unless a consumer explicitly passed one.
+
+**Fix**:
+- `AsyncField.tsx` — detect `MaterialRegisteredUnit` and `WarehouseAndAreaUnion` by `controlId` and use `col-md-12` for those wrappers; `inputClass` on the fieldMeta can still override.
+- `MaterialRegisteredUnit.tsx` — added `buildDefaultLabelObject()` that loads default labels from the `docMatItem` i18n namespace (the new equivalent of `MaterialStockKeepUnitManager.getI18nRootConfig()`). Defaults are merged with any consumer-provided `labelObject`; consumer keys always win.
+
+**Files modified**:
+- `src/components/control/AsyncField.tsx` — imported `RefControlIds`; full-row ref controls (`MaterialRegisteredUnit`, `WarehouseAndAreaUnion`) now wrapped in `col-md-12` instead of `fieldColClass`
+- `src/components/control/MaterialRegisteredUnit.tsx` — added `buildDefaultLabelObject()` from `docMatItem` i18n namespace; `effectiveLabelObject` merges defaults + consumer overrides; passed to controller and inner `AsyncField`
+
+#### Update log — 2026-10-19 (fix label namespace — correct source is commonElements, not docMatItem)
+
+**Files modified**:
+- `src/components/control/MaterialRegisteredUnit.tsx` — corrected `buildDefaultLabelObject()`: `refMaterialSKUId`, `refMaterialSKUName`, `serialId` now sourced from `commonElements` namespace (matching legacy `ComElements` loaded by `setI18nCommonReflective`); `packageStandard`, `productionBatchNumber` from `docMatItem`
+
+### Update — WarehouseAndAreaUnion default label loading (2026-10-19)
+
+**Problem**: `WarehouseAndAreaUnion` showed raw field names as labels (e.g. `refWarehouseName` instead of "Warehouse") because `this.label` in the controller was all empty strings — no i18n loading was wired.
+
+**Root cause**: In the legacy, `SubSelectUnion.setI18nProperties()` → `setI18nReflective(label.warehouse, $.i18n.prop)` populated labels from whatever `.properties` files had already been loaded into the global `$.i18n` state by the parent page. The warehouse label keys (`refWarehouseId`, `refWarehouseName`, `refWarehouseAreaId`, `refWarehouseAreaName`) were not in `ComElements` — they came from module-specific `.properties` files that the parent page loaded. In the new React UI there is no global i18n state like this; the equivalent is the `commonElements` namespace (always loaded by every manager via `addResourceBundle`).
+
+**Fix**: Added these 4 keys to `commonElements` (both `en` and `zh`) so they mirror the "always available" behavior. Added `buildDefaultWarehouseLabelObject()` to `WarehouseAndAreaUnion.tsx` that reads from `commonElements`. The React wrapper now constructs `effectiveLabelObject` by merging defaults with consumer-provided `labelObject`, then passes it to the controller and `AsyncField`.
+
+**Files modified**:
+- `src/i18n/locales/en/foundation/commonElements.json` — added 4 flat warehouse label keys: `refWarehouseId`, `refWarehouseName`, `refWarehouseAreaId`, `refWarehouseAreaName`
+- `src/i18n/locales/zh/foundation/commonElements.json` — same 4 keys in Chinese
+- `src/components/control/WarehouseAndAreaUnion.tsx` — added `import i18n`; added `DEFAULT_WAREHOUSE_LABEL_NAMESPACES` + `buildDefaultWarehouseLabelObject()`; React wrapper now builds `effectiveLabelObject` (defaults + consumer overrides) and passes it to `WarehouseAndAreaUnionController` and inner `AsyncField`
+
+---
+
+### Update — Dropdown button group label fix (2026-10-19)
+
+**Problem**: `processButtonGroupArray` dropdown menu items rendered with blank labels because
+`labelPath`/`titlePath` fields were never resolved to actual text. The `processProcessButtonGroupArray`
+function in `AsyncPage.tsx` was a no-op stub.
+
+**Root cause**: Legacy `AsyncPage.processProcessButtonGroupArray` (AsyncPageElement.js:4255-4272) calls
+`AsyncPage.processElementLabel` for every button, which resolves `labelPath → label` and `titlePath → btnTitle`
+from `vm.label` (the full flat i18n map). The new UI stub skipped this entirely, so `label` stayed `undefined`
+on all dropdown items.
+
+**Fix summary**:
+1. Implemented `processProcessButtonGroupArray` properly — iterates all groups (not just `[0]` like legacy),
+   resolving `labelPath`/`titlePath` to `label`/`btnTitle` from `labelObject` with i18n fallback.
+2. Extended `buildAsyncListPageMeta` in `ServiceListController` to populate `labelObject` with resolved
+   button group label keys (using the controller's `resolveI18nKey`), matching the legacy behaviour where
+   `vm.label` was the full i18n map.
+3. Added missing i18n keys (`newFromInquiry`, `newFromInquiryTitle`, `newFromRequest`, `newFromRequestTitle`)
+   to `PurchaseContract.json` (zh + en) since they existed in the legacy `.properties` file but hadn't been
+   ported.
+
+**Files modified**:
+- `src/components/page/AsyncPage.tsx` — added `i18n` import; replaced no-op `processProcessButtonGroupArray` stub with full implementation; extracted `resolveButtonElementLabel` helper with i18n fallback
+- `src/controllers/ServiceListController.ts` — extended `buildAsyncListPageMeta` to resolve `processButtonGroupArray` label/title path keys into `labelObject` using the controller's i18n config
+- `src/i18n/locales/zh/supplyChain/PurchaseContract.json` — added 4 button label keys under `purchaseContract`: `newFromInquiry`, `newFromInquiryTitle`, `newFromRequest`, `newFromRequestTitle`
+- `src/i18n/locales/en/supplyChain/PurchaseContract.json` — same 4 keys in English
+
+---
+
+### Update — Dropdown menu item icon/title/key fixes (2026-10-19)
+
+Three bugs in `ButtonGroupComponent` / `ItemProcessButton`:
+
+1. **Duplicate React key**: `key: item.id ?? item.label ?? ''` — items with no `id` fell back to their resolved `label`. After the previous label fix, the first item got `label = 'newModule'`, colliding with the flat button of the same id. Fixed by preferring `item.labelPath` (pre-resolution, always present on these items) as the key before falling back to `item.label`.
+
+2. **Icon not rendered**: `ItemProcessButton` destructured its props but omitted `btnTitle` from the destructure list, silently dropping it. Fixed by adding `btnTitle` to the destructure.
+
+3. **Title not shown on hover**: `btnTitle` was received but never applied to the DOM. Fixed by adding `title={btnTitle}` to the outer `<span>`.
+
+**Files modified**:
+- `src/components/control/ProcessButtonArray.tsx` — `ItemProcessButton`: added `btnTitle` to destructure and `title={btnTitle}` to the span; `ButtonGroupComponent`: key now uses `item.labelPath` before `item.label`
+
+### Update — ProcessButtonArray dropdown item spacing (2026-10-19)
+
+**Files modified**
+- `work2/IntelligentUI/src/components/control/ProcessButtonArray.tsx` — added `&nbsp;` between icon and label in `ItemProcessButton` when both are present
+
+### Update — Fix duplicate React key `newModule` in PurchaseContractListController (2026-10-19)
+
+**Root cause**: `processButtonMeta` had both `search` and `newModule` entries. `newModule` produced a flat `EmbeddedProcessButtonCore key="newModule"` sibling, while `processButtonGroupArray[0].button.id = 'newModule'` produced a `ButtonGroupComponent key="newModule"` sibling. Both rendered inside the same `<Space>` in `ProcessButtonArray`, triggering React's "two children with the same key" warning and causing unpredictable reconciliation (items omitted/duplicated).
+
+**Fix**: Removed `newModule` from `processButtonMeta` in `PurchaseContractListController`. The dropdown group already covers the new-module action as its trigger button — the flat entry was redundant.
+
+**Files modified**:
+- `src/pages/logistics/purchaseContract/PurchaseContractListController.tsx` — removed `newModule` entry from `processButtonMeta`; `search` is now the only flat button
+
+### Update — Fix dropdown button icons and pageMeta stability (2026-10-19)
+
+**Root cause 1 — icons not visible**: All 4 buttons in `processButtonGroupArray` used Font Awesome classes (`fa fa-plus-square`, `fa fa-level-up`) but the new UI only loads MDI (`@mdi/font`), not Font Awesome. The `<i>` elements rendered but produced no visible glyphs.
+
+**Root cause 2 — pageMeta recreated every render**: `PurchaseContractListPage` called `controller.buildAsyncListPageMeta()` directly in the render body without `useMemo`. Every render produced a new `pageMeta` object, triggering `AsyncPage`'s `useMemo([pageMeta])` to re-run on every parent render (including ProTable reloads and row selections). This also caused the button-label mutation in `initProcessButtonFromPageMeta` to run more often than necessary.
+
+**Fixes**:
+1. Replaced `fa fa-plus-square` → `mdi mdi-plus-box-outline` and `fa fa-level-up noti-action` → `mdi mdi-arrow-up-bold-box-outline` in all 4 button entries.
+2. Wrapped `controller.buildAsyncListPageMeta()` in `useMemo([controller])` so `pageMeta` is only recreated when the controller instance changes.
+
+**Files modified**:
+- `src/pages/logistics/purchaseContract/PurchaseContractListPage.tsx` — added `useMemo` around `buildAsyncListPageMeta()` call
+- `src/pages/logistics/purchaseContract/PurchaseContractListController.tsx` — replaced FA icon classes with MDI icon classes in `processButtonGroupArray`
+
+---
+
+### Update — MultiSelectModal missing on List page (2026-10-19)
+
+**Root cause**: `PurchaseContractListPage.tsx` only destructured `{ controller }` from `usePurchaseContractListController()`, discarding the `activeMultiSelect / handleMultiSelectClose / handleMultiSelectDone` bridge values. Without rendering `<DocumentItemMultiSelectModal>`, calls to `multiSelectFactory.initBatchSelection()` (from `newFromRequest` / `newFromInquiry`) had no subscriber and the modal never appeared.
+
+The edit page worked because `DocumentEditPage` renders `<DocumentItemMultiSelectModal>` internally.
+
+**Files modified**:
+- `src/pages/logistics/purchaseContract/PurchaseContractListPage.tsx` — destructure all three bridge values from hook; render `<DocumentItemMultiSelectModal>` alongside `<AsyncListPage>`
+
+---
+
+### Update — DocumentItemMultiSelect: source doc sub-item list not loading for Inquiry/PurchaseRequest (2026-10-19)
+
+**Root cause**: `DocumentItemMultiSelect.createSrcSelectByDocType()` only handled `PURCHASECONTRACT` and `INBOUNDDELIVERY` source types. For any other source type (Inquiry, PurchaseRequest) it returned a base `SrcSelectInputUnion` whose `srcDocItemListPath` defaults to `''`. When `fnSrcDocumentSelected` extracted `content['']` from the API response, it got `undefined`, so `onSrcItemsLoaded(undefined)` called `setSrcItems(undefined)` and the table rendered empty.
+
+`PurchaseRequestSelectInput.ts` already existed and had the correct paths — it was simply not registered. `InquirySelectInput.ts` did not exist yet.
+
+**Files created**:
+- `src/components/doc/supplyChain/InquirySelectInput.ts` — port of `admin/js/supplyChain/component/InquirySelectInput.js`; sets `srcDocPath/srcDocItemPath/srcDocItemListPath` for Inquiry and implements `genTargetUrl()`
+
+**Files modified**:
+- `src/components/doc/DocumentItemMultiSelect.tsx` — added imports for `PurchaseRequestSelectInput` and `InquirySelectInput`; extended `createSrcSelectByDocType()` to return the correct subclass for `PURCHASEREQUEST` and `INQUIRY` document types
+
+---
+
+### C17 — DocumentItemMultiSelect: Source Document Selection → Sub-Item List Loading (2026-10-19)
+
+**Q:** In the `DocumentItemMultiSelect`, where is the logic that loads the source document's sub material item list when a source document is selected? The logic existed in the legacy UI, but in the new UI when trying to create a purchase contract from an Inquiry or Request, the sub material item list under the source doc is not rendered.
+
+**A:**
+
+#### Legacy UI (reference)
+
+In `DocumentItemMultiSelect.js`, the Vue template wires:
+```js
+v-on:srcDocSelect="fnSrcDocumentSelected"   // line 1136
+```
+When `SrcSelectInputUnion` emits `srcDocSelect`, the parent's `fnSrcDocumentSelected` fires. It receives `{ serviceModel, itemModelList }` — where `itemModelList` = `content[meta.srcDocItemListPath]` — and passes the list to `loadSrcDocItemSelectCore`, which feeds it to the jQuery MultiSelect dual-list widget.
+
+#### New UI — full call chain
+
+```
+User picks a value in the "选择源凭证" AntD Select
+  │
+  ▼
+SelectField.tsx:328   onChange(value)
+  → calls selectHandler({ params: { data: { id: value } } })
+    (built by buildInitSelectHandler → genDefSelect2SelectHandler,
+     because getDefaultSectionMeta wired postLoadUrlBack)
+  │
+  ▼
+ServiceUtilityHelper.ts:1984   genDefSelect2SelectHandler (returned handler)
+  1. keyValue = uuid of selected document
+  2. postLoadUrl = postLoadUrlBack() → e.g. "inquiry/loadModuleViewService?uuid=<uuid>"
+  3. httpRequest({ url: postLoadUrl })
+  │
+  ▼
+ServiceUtilityHelper.ts:2014   httpRequest postHandle callback
+  uiModel = oData.content  (full document + item list from backend)
+  → setSelect2ModelValue({ ..., postLoadHandleModule, uiModel })
+  │
+  ▼
+ServiceUtilityHelper.ts:2048   setSelect2ModelValue
+  → postLoadHandleModule(uiModel)
+  │
+  ▼
+SrcSelectInputUnion.ts:601   postLoadHandleModule (wired in getDefaultSectionMeta)
+  → this.fnSrcDocumentSelected(uiModel)
+  │
+  ▼
+SrcSelectInputUnion.ts:486   fnSrcDocumentSelected(content)
+  srcDocument  = content[this.meta.srcDocPath]            // e.g. content['inquiryUIModel']
+  itemModelList = content[this.meta.srcDocItemListPath]   // e.g. content['inquiryMaterialItemUIModelList']
+  → parent.fnSrcDocumentSelected({ serviceModel, itemModelList })
+  │
+  ▼
+DocumentItemMultiSelect.tsx:782   fnSrcDocumentSelected(oEventData)
+  → this.cache.srcDocument = srcDocument
+  → this.loadSrcDocItemSelectCore({ itemModelList })
+  │
+  ▼
+DocumentItemMultiSelect.tsx:835   loadSrcDocItemSelectCore(oSettings)
+  → this.onSrcItemsLoaded(oSettings.itemModelList)
+  │
+  ▼
+DocumentItemMultiSelect.tsx:1327  onSrcItemsLoaded (wired in useEffect)
+  → setSrcItems(items)   ← React state update
+  │
+  ▼
+DocumentItemMultiSelect.tsx:1389  <Table dataSource={srcItems} ...>
+  → table re-renders with the source document's material items
+```
+
+#### Key files at each step
+
+| File | Line | Role |
+|---|---|---|
+| `SelectField.tsx` | 328 | `onChange` → fires `selectHandler` when user picks a value |
+| `ServiceUtilityHelper.ts` | 1973 | `genDefSelect2SelectHandler` — calls `httpRequest` with `postLoadUrlBack()` url |
+| `ServiceUtilityHelper.ts` | 2009 | `httpRequest` POST to `loadModuleViewService?uuid=...` fetches full document + item list |
+| `ServiceUtilityHelper.ts` | 2048 | `setSelect2ModelValue` — calls `postLoadHandleModule(uiModel)` after field mapping |
+| `SrcSelectInputUnion.ts` | 601 | `postLoadHandleModule` wired in `getDefaultSectionMeta` → calls `fnSrcDocumentSelected` |
+| `SrcSelectInputUnion.ts` | 486 | `fnSrcDocumentSelected` — extracts items via `content[srcDocItemListPath]`, calls parent |
+| `DocumentItemMultiSelect.tsx` | 782 | `fnSrcDocumentSelected` — stores doc in cache, calls `loadSrcDocItemSelectCore` |
+| `DocumentItemMultiSelect.tsx` | 835 | `loadSrcDocItemSelectCore` — calls the React bridge callback `onSrcItemsLoaded` |
+| `DocumentItemMultiSelect.tsx` | 1327 | `onSrcItemsLoaded` → `setSrcItems(items)` (React state) |
+| `DocumentItemMultiSelect.tsx` | 1389 | `<Table dataSource={srcItems}>` re-renders with items |
+
+#### Root cause of the bug (fixed same session)
+
+`SrcSelectInputUnion.ts:501` — `content[this.meta.srcDocItemListPath]` — requires the correct subclass to be returned by `createSrcSelectByDocType`. `INQUIRY` and `PURCHASEREQUEST` fell through to the base `SrcSelectInputUnion` whose `srcDocItemListPath` was `''`, so `content['']` was `undefined` and the table stayed empty. Fixed by creating `InquirySelectInput.ts` and registering both types in `createSrcSelectByDocType`.
+
+---
+
+### C18 — How to Enable DocumentItemMultiSelectModal on a List Page (2026-10-19)
+
+**Q:** `newFromRequest` and `newFromInquiry` in the list controller execute without errors in debug mode, but the multi-select modal never appears. The same framework (`deliveryDone`) works fine on the edit page. Why?
+
+**A:** The modal is missing from the list page's render tree.
+
+#### How the modal bridge works
+
+`useDocumentListController` (and `useDocumentEditController`) create a `DocumentItemMultiSelectFactory` instance and return three React-state bridge values alongside the controller:
+
+| Returned value | Purpose |
+|---|---|
+| `activeMultiSelect` | Holds the current `initBatchSelection` config when the factory fires; `null` when idle |
+| `handleMultiSelectClose` | Clears `activeMultiSelect` (user dismissed modal) |
+| `handleMultiSelectDone` | Clears `activeMultiSelect` + reloads the list/page (user confirmed) |
+
+When `this.deps.multiSelectFactory?.initBatchSelection(config)` is called, it pushes `config` into React state via these bridge values. `<DocumentItemMultiSelectModal instance={activeMultiSelect} …>` reads that state and mounts the modal. If `<DocumentItemMultiSelectModal>` is never rendered, the factory fires silently and nothing happens.
+
+#### Why the edit page works automatically
+
+`DocumentEditPage` renders `<DocumentItemMultiSelectModal>` internally — every editor page gets it for free.
+
+#### Why a bare list page does not
+
+A bare `AsyncListPage` does **not** include `<DocumentItemMultiSelectModal>`. The list page component must render it explicitly.
+
+#### Fix
+
+In the list page component, destructure all three bridge values and render the modal:
+
+```tsx
+// Before (broken)
+const PurchaseContractListPage: React.FC = () => {
+    const { controller } = usePurchaseContractListController();
+    const asyncListPageMeta = useMemo(() => controller.buildAsyncListPageMeta(), [controller]);
+    return <AsyncListPage pageMeta={asyncListPageMeta} />;
+};
+
+// After (working)
+const PurchaseContractListPage: React.FC = () => {
+    const { controller, activeMultiSelect, handleMultiSelectClose, handleMultiSelectDone } =
+        usePurchaseContractListController();
+    const asyncListPageMeta = useMemo(() => controller.buildAsyncListPageMeta(), [controller]);
+    return (
+        <>
+            <AsyncListPage pageMeta={asyncListPageMeta} />
+            <DocumentItemMultiSelectModal
+                instance={activeMultiSelect}
+                onClose={handleMultiSelectClose}
+                onDone={handleMultiSelectDone}
+            />
+        </>
+    );
+};
+```
+
+#### Rule of thumb
+
+Any list page whose controller calls `this.deps.multiSelectFactory?.initBatchSelection(…)` **must** render `<DocumentItemMultiSelectModal>` in its JSX. Check the other list page components if they add similar cross-doc creation buttons in the future.
+
+---
+
+### Update — Fix missing newModule in all edit controller hooks (2026-10-23)
+
+**Root cause:** `buildInitialValues()` in `ServiceEditController.ts` throws when called in `PROCESSMODE_NEW` with no `serviceUIModel` loaded, because the hook never called `config.newModule()` to pre-fetch the blank model from the backend's `{model}/newModuleService` endpoint.
+
+**Files modified:**
+- `src/pages/logistics/inquiry/useInquiryEditController.ts` — added `newModule: () => InquiryManager.newDocument()`
+- `src/pages/logistics/purchaseContract/usePurchaseContractEditController.ts` — added `newModule`
+- `src/pages/logistics/purchaseRequest/usePurchaseRequestEditController.ts` — added `newModule`
+- `src/pages/logistics/inboundDelivery/useInboundDeliveryEditController.ts` — added `newModule`
+- `src/pages/logistics/outboundDelivery/useOutboundDeliveryEditController.ts` — added `newModule`
+- `src/pages/logistics/purchaseReturnOrder/usePurchaseReturnOrderEditController.ts` — added `newModule`
+- `src/pages/logistics/qualityInspectOrder/useQualityInspectOrderEditController.ts` — added `newModule`
+- `src/pages/logistics/warehouseStore/useWarehouseStoreEditController.ts` — added `newModule`
+- `src/pages/platform/material/useMaterialEditController.ts` — added `newModule`
+- `src/pages/platform/standardMaterialUnit/useSMUEditController.ts` — added `newModule`
+
+---
+
+### Update — Fix 3 Inquiry edit page issues (2026-10-23)
+
+**Issue 1 — Save button missing in PROCESSMODE_NEW**
+**Issue 2 — Party sections need selection modal**
+**Issue 3 — Attachment + items tabs shown in new mode**
+
+**Files modified:**
+
+- `src/controllers/PageMetaTypes.ts` — added `hidden?: boolean | (() => boolean)` to `TabConfig` interface
+- `src/controllers/ServiceEditController.ts` — resolve `tab.hidden` (function or boolean) in `buildAsyncPageMeta` tabMetaList.map
+- `src/components/form/InvolvePartySection.tsx` — wired search button onClick to `PartySelectModal`; added hidden `refUUID` / `refContactUUID` ProForm fields; call `form.setFieldsValue` on party/contact selection
+- `src/pages/logistics/inquiry/InquiryEditController.tsx` — save button `formatClass` → `''`; added `PROCESSMODE_EDIT` import; added `hidden: () => this.deps.processMode !== PROCESSMODE_EDIT` to attachment + items tabs
+- `src/pages/logistics/purchaseContract/PurchaseContractEditController.tsx` — same save + tab fixes
+- `src/pages/logistics/purchaseRequest/PurchaseRequestEditController.tsx` — same save + tab fixes
+- `src/pages/logistics/inboundDelivery/InboundDeliveryEditController.tsx` — same
+- `src/pages/logistics/outboundDelivery/OutboundDeliveryEditController.tsx` — same
+- `src/pages/logistics/purchaseReturnOrder/PurchaseReturnOrderEditController2.tsx` — same
+- `src/pages/logistics/qualityInspectOrder/QualityInspectOrderEditController.tsx` — same
+- `src/pages/logistics/warehouseStore/WarehouseStoreEditController.tsx` — same
+- `src/pages/platform/material/MaterialEditController.tsx` — save button fix
+- `src/pages/platform/standardMaterialUnit/StandardMaterialUnitEditController.tsx` — save button fix
+- (plus 8 more *ItemController / MaterialUnitController files — save button formatClass only)
+
+**Files created:**
+
+- `src/components/form/PartySelectModal.tsx` — two-step Ant Design Modal: Step 1 searches Organisation/Supplier list (POST `organization/loadModuleListService` or `corporateSupplier/loadModuleListService`), populates party fields on row click; Step 2 loads contact persons (POST `corporateContactPerson/searchLeanModuleService`), populates contact fields on confirm. Contact step skippable.
+
+### Update — Document Edit Page post-save refresh (2026-10-27)
+
+**Problem:** After saving a new document (PROCESSMODE_NEW), the page stayed on the `/new` URL with no navigation — `refreshEditView()` was a no-op when `this.uuid` is undefined. For EDIT-mode saves, `refreshEditView()` correctly called `navigate(0)` to reload.
+
+**Fix applied:**
+
+- `handleFinish` now branches on `processMode`:
+  - NEW mode → extracts UUID from saved record via new `extractSavedUUID()`, navigates to `${basePath}/${savedUUID}/edit` (transitions page to PROCESSMODE_EDIT + re-fetches record)
+  - EDIT mode → calls `refreshEditView()` as before (navigate(0) reload)
+- `extractSavedUUID(saved)` reads `saved[subPath].uuid` (using `getUIModelSubPath()`), falling back to `saved.uuid` for flat models. Protected and overridable.
+
+**Files modified:**
+
+- `src/controllers/ServiceEditController.ts` — `handleFinish` split into NEW/EDIT paths; added `extractSavedUUID()` helper method
+
+---
+
+### Update — embedProcessButtonMeta toolbar rendering (2026-10-28)
+
+Wired the `embedProcessButtonMeta` section in `AsyncEmbeddedListSection` so the Add / Excel-down / Excel-up buttons and `postButtonMetaArray` dropdown groups are rendered above the `EditableProTable` in Mode A (editor pages). Previously only `newModuleModalFlag` was consumed; all other sub-fields were silently ignored.
+
+**Files modified:**
+
+- `src/controllers/EditPageTypes.ts` — added `isDisabledNotInInit?(): boolean` and `parentUuid?: string` to `ItemsTableController` interface
+- `src/controllers/ServiceEditController.ts` — wired `isDisabledNotInInit` (calls `getStatus()` vs `DOC_STATUS.INITIAL`) and `parentUuid` (calls `getBaseUUID()`) into the `itemsTable` delegate in the constructor; added `DOC_STATUS` import
+- `src/components/page/AsyncEmbeddedListSection.tsx` — added `resolveEmbedProcessButtonMeta()` conversion function (mirrors legacy `convertEmbedProcessButtonMeta` + `convertEmbeddedPostButtonArray` from `AsyncPageElement.js`); renders `<ProcessButtonArray>` above `EditableProTable` when `embedProcessButtonMeta` is defined; fixed `parentUuid` cast to use interface property directly; added imports for `ProcessButtonArray`, `ButtonMeta`, `ButtonGroupMeta`
+
+---
+
+### Update — fix embedProcessButtonMeta callback wiring (2026-10-28)
+
+Buttons rendered correctly but clicks did nothing because `resolveCallback` was looking up method names on `itemsTable` (the items-table delegate) instead of `pageMeta.parentController` (the full edit controller). Legacy `AsyncPageElement.getVueMethod` resolved against `parentVue` which maps to `parentController` in the new stack.
+
+Also ported the four missing callback methods that the buttons invoke.
+
+**Files modified:**
+
+- `src/components/page/AsyncEmbeddedListSection.tsx` — changed `resolveEmbedProcessButtonMeta` signature to accept `parentController`; `resolveCallback` now looks up string method names on `parentController` first (fallback to `itemsTable`); updated the call site to pass `pageMeta?.parentController`
+- `src/controllers/ServiceEditController.ts` — added base implementations of `getUploadItemExcelBaseUrl()`, `getDownloadItemExcelBaseUrl()`, `uploadItemExcel()`, `downloadItemExcel()` (port of legacy `ServiceUiController.js:1978-2022`); both URL hooks return `undefined` by default (no-op until overridden)
+- `src/pages/logistics/purchaseContract/PurchaseContractEditController.tsx` — added `getUploadItemExcelBaseUrl()` / `getDownloadItemExcelBaseUrl()` overrides; added `mergePurchaseBatch()` (port of legacy line 136 — invokes `multiSelectFactory.initBatchSelection` for MERGE_DOC use case); added `batchAddRegProd()` stub (serial-id input panel not yet implemented)
+
+---
+
+### Update — fix Add button newModuleModalFlag fallback + refItemName mismatch (2026-10-28)
+
+The Add button in the `embedProcessButtonMeta` toolbar on PurchaseRequest edit rendered but produced no response. Two root causes:
+
+1. **Missing `newModuleModalFlag` fallback**: `resolveEmbedProcessButtonMeta` returned `undefined` for `addCallback` when no explicit callback string was set. Legacy `AsyncPageElement.convertEmbedProcessButtonMeta` (line 323-325) falls back to `defFunctionMatrix.newModuleModal` (= `genFuncNewModuleModal`) in this case, which calls `refItemPanel.loadPanel({ baseUUID, processMode: NEW })`. Fixed by accepting `handleAddRow` as a 5th parameter and using it as the fallback callback.
+
+2. **Panel registry name mismatch**: `PurchaseRequestEditController.tsx` had `refItemName: 'requestMaterialItemPanel'` but the panel is registered under `'purchaseRequestMaterialItemPanel'` (set in `usePurchaseRequestEditController.ts`). `panelRegistry.resolve()` returned `null`, so `handleAddRow()` silently fell through to inline-row mode.
+
+**Files modified:**
+
+- `src/components/page/AsyncEmbeddedListSection.tsx` — updated `resolveEmbedProcessButtonMeta` signature to accept `handleAddRow?: () => boolean | void` as 5th parameter; Add button logic: when `resolveCallback(addCallback)` returns `undefined` and `newModuleModalFlag` is true, substitutes `handleAddRow` as the callback (mirrors legacy `genFuncNewModuleModal` fallback)
+- `src/pages/logistics/purchaseRequest/PurchaseRequestEditController.tsx` — corrected `refItemName` from `'requestMaterialItemPanel'` to `'purchaseRequestMaterialItemPanel'` to match the registered panel name
+
+---
+
+### Update — fix material selection disabled in item panel (2026-10-28)
+
+Material selection (MaterialRegisteredUnit) in item panels (e.g. PurchaseRequestMaterialItemPanel) was always disabled due to incorrect `disabledFlag` resolution.
+
+**Root cause:**
+`checkDisableFlag` in `MaterialRegisteredUnit.tsx` treated any non-empty string as truthy and returned `true` immediately. The string `'disableNotInInit'` is a *method name* — in the legacy system `AsyncControlElement.comDisabledFlag` called `AsyncPage.equalsTrueByVueMethod({ value: 'disableNotInInit', parentVue })` which resolved it as a method on the parent controller and called it. No such resolution existed in the new stack.
+
+Additionally, `DocItemEditController` had no `disableNotInInit()` method, so even after fixing the resolution, it would fall through to "method not found → disabled".
+
+**Fix:**
+1. `checkDisableFlag` now delegates string values to `resolveDisableField()` which looks up the string as a method name on `pageMeta.parentController` and calls it.
+2. `DocItemEditController.disableNotInInit()` added: returns `false` in NEW mode (item not yet saved → always editable); for EDIT mode checks item's `itemStatus` against `DOC_STATUS.INITIAL` and `DOC_STATUS.REJECTED`.
+3. `DOC_STATUS.REJECTED = 5` added to `docStatus.ts` (legacy `REJECT_APPROVAL = 5`).
+
+**Files modified:**
+
+- `src/components/control/MaterialRegisteredUnit.tsx` — replaced `checkDisableFlag` with `resolveDisableField` + updated `checkDisableFlag` to accept `parentController` and resolve string method names; added `parentController` getter on the controller class; updated both call sites to pass `parentController`
+- `src/controllers/DocItemEditController.ts` — added `disableNotInInit()` method (NEW mode → false; EDIT mode → itemStatus !== INITIAL && !== REJECTED); added `PROCESSMODE_EDIT` and `DOC_STATUS` imports
+- `src/constants/docStatus.ts` — added `REJECTED: 5` constant
+
+---
+
+### Update — material auto-fill on SKU selection + MaterialRegisteredUnit docs (2026-10-28)
+
+When a user selected a material SKU in the item edit panel, `refMaterialSKUId`, `refMaterialSKUName`, `packageStandard`, `unitPrice`, `unitPriceDisplay`, and `refMaterialTemplateUUID` were not being updated in the form.
+
+**Root cause:**
+`handleMaterialChange` called `fnValueChange?.({ ... })` but `fnValueChange` was never passed as a prop — `RefControl` renders `MaterialRegisteredUnit` without wiring `fnValueChange`. The form never received the auto-fill values.
+
+**Fix:**
+`handleMaterialChange` now resolves `formRef` and `uiModelSubPath` from `pageMeta.parentController`:
+
+```ts
+const parentCtrl = pageMeta?.parentController as any;
+const formRefCurrent = parentCtrl?.formRef?.current;
+const uiModelSubPath = typeof parentCtrl?.getUIModelSubPath === 'function'
+    ? parentCtrl.getUIModelSubPath()
+    : undefined;
+
+const applyPatch = (patch) => {
+    if (fnValueChange) fnValueChange(patch);
+    if (formRefCurrent) {
+        formRefCurrent.setFieldsValue(uiModelSubPath ? { [uiModelSubPath]: patch } : patch);
+    }
+};
+```
+
+This writes the patch directly into the ProForm, bypassing the `fnValueChange` gap.
+
+Also added `refMaterialSKUName` to the auto-fill fields (taken from `sku.name` — in legacy this was set automatically by Select2 from the option label text, not from `fieldList`).
+
+**Files modified:**
+
+- `src/components/control/MaterialRegisteredUnit.tsx` — rewrote `handleMaterialChange` to use `applyPatch` with `formRef.current.setFieldsValue`; added `refMaterialSKUName` to auto-fill fields
+
+**Files created:**
+
+- `docs/material-sku-control-migration.md` — comprehensive migration notes for MaterialRegisteredUnit/MaterialSKU: disable flag resolution, auto-fill behavior, unit sub-select refresh, and the `fnValueChange` → `formRef.setFieldsValue` migration pattern
+
+#### Update log — 2026-10-28
+
+**Files modified:**
+
+- `src/components/control/MaterialRegisteredUnit.tsx`
+  - `getFieldMetaConfig`: renamed param from `postLoadHandleModule` to `onMaterialSelected`; added `materialSelectHandler` wrapper so the selected UUID is passed via the legacy `e.params.data.id` shape to `settings.handler` (replacing the no-op `postLoadHandleModule` path which never fired without a `postLoadUrl`)
+  - `handleMaterialChange`: batched all field updates into a single `applyPatch` call; added `refMaterialSKUName` auto-fill; resolves `pageMeta.parentController.formRef` + `getUIModelSubPath()` to call `formRef.current.setFieldsValue` directly (works even when `fnValueChange` is absent, e.g. when rendered via `RefControl`)
+
+- `src/components/page/EditPanel.tsx` — added `(controller as any).formRef = formRef` so the panel controller's `formRef` is reachable from `pageMeta.parentController` inside `MaterialRegisteredUnit.handleMaterialChange`
+
+**Files created:**
+
+- `docs/MaterialRegisteredUnit_MIGRATION.md` — comprehensive migration notes covering disable-flag resolution, auto-fill behavior on SKU selection, unit sub-select reload, and the `fnValueChange` → `formRef.setFieldsValue` pattern
+
+---
+
+### Update — fix material SKU dropdown empty list (2026-10-29)
+
+The material SKU dropdown in item panels (PurchaseRequestMaterialItemPanel etc.) showed an empty list.
+
+**Root cause:**
+`searchLeanModuleListService` returns `{ errorCode: "OK", content: [ { materialStockKeepUnitUIModel: {...} }, ... ] }` — standard `searchModuleWrapper` format. `formatSelectResult` needs `listSubPath: 'materialStockKeepUnitUIModel'` to drill into the nested model object. Without it, `uuid` was read from the wrapper object (returning `undefined`) so all dropdown options were empty.
+
+Additionally, `textField: 'name'` was used but the legacy Select2 used the compound `'id-name'` (joins `obj.id + '-' + obj.name`), e.g. `"SKU001-Material A"`.
+
+**Fix:**
+Added `listSubPath: 'materialStockKeepUnitUIModel'` and changed `textField` from `'name'` to `'id-name'` on both the `refMaterialSKUUUID` and `refMaterialTemplateUUID` select settings.
+
+**Files modified:**
+
+- `src/components/control/MaterialRegisteredUnit.tsx` — added `listSubPath: 'materialStockKeepUnitUIModel'` and `textField: 'id-name'` to both material SKU select settings in `getFieldMetaConfig`
+- `docs/material-sku-control-migration.md` — added section 7 documenting the fix and the `searchModuleWrapper` response format convention
+
+---
+
+### Update — fix material dropdown undefined-undefined (2026-10-29)
+
+Material SKU dropdown options showed `"undefined-undefined"` for every item.
+
+**Root cause:**
+`searchLeanModuleListService` uses `convertDataList = null`, so `genDefOKJSONArray` serializes `ServiceEntityNode` objects directly — no `materialStockKeepUnitUIModel` wrapper. The `listSubPath: 'materialStockKeepUnitUIModel'` added in the prior fix caused `formatSelectResult` to drill into a non-existent key, returning `undefined` for both `id` and `name`.
+
+**Fix:**
+Removed `listSubPath` from both material select settings. The `id` and `name` fields are on the top-level objects in the `content` array.
+
+**Rule:** `listSubPath` is only needed when `searchModuleWrapper` is called with a non-null `convertDataList` (e.g. `getServiceModuleListCore`). Lean/search endpoints with `convertDataList = null` return flat objects.
+
+**Files modified:**
+
+- `src/components/control/MaterialRegisteredUnit.tsx` — removed `listSubPath: 'materialStockKeepUnitUIModel'` from both material select settings
+- `docs/material-sku-control-migration.md` — updated section 7 with the corrected root cause and rule
+
+---
+
+### Update — implement material SKU modal picker (2026-10-29)
+
+Replaced the non-functional `fieldType: 'select'` dropdown for `refMaterialSKUUUID` with a proper
+modal picker matching the legacy `MaterialSkuSelect` pattern.
+
+**Root cause investigation:**
+Research into the legacy `MaterialRegisteredUnit.js` revealed that `refMaterialSKUUUID` was **never**
+a dropdown — it was a popup modal selector (`fieldType: Select2 + popupConfigure.postActionMethod: vm.searchBaseBySelector`).
+`searchLeanModuleListService` was only used to pre-populate a single-item Select2 after modal selection,
+not to populate a dropdown option list. No `getMetaDataUrl`/`idField`/`textField` on the field.
+
+**Fix:**
+- Removed `refMaterialSKUUUID` and `refMaterialTemplateUUID` entries from `getFieldMetaConfig` field list
+- Added `MaterialSKUPickerField` component in `MaterialRegisteredUnit.tsx` — renders a read-only
+  Input (showing current SKU ID+Name) and a Search button
+- Button opens an Ant Design Modal with a server-side paged Table backed by
+  `materialStockKeepUnit/searchTableService` with DataTables protocol
+- Supports filtering by SKU ID and SKU Name; columns: ID, Name, material type, package standard
+- Row click → calls `handleMaterialChange(uuid)` → auto-fills all sibling fields as before
+- `getFieldMetaConfig` signature simplified (removed unused `onMaterialSelected` parameter)
+
+**Files modified:**
+- `src/components/control/MaterialRegisteredUnit.tsx` — replaced select dropdown with `MaterialSKUPickerField` component
+- `docs/material-sku-control-migration.md` — added section 8 documenting the modal picker implementation
+
+---
+
+### Update — restore Select2 + modal picker for material SKU field (2026-10-29)
+
+**User feedback:** The material SKU field should be a Select2 dropdown (like legacy) combined with
+the magnifying glass button for advanced search, not just a read-only input + modal.
+
+**Legacy pattern:** `fieldType: Select2` (dropdown options from `searchLeanModuleListService`) +
+`popupConfigure.postActionMethod: vm.searchBaseBySelector` (magnifying glass → full modal search).
+Both channels call `handleMaterialChange(uuid)`.
+
+**Fix:**
+Replaced the read-only `Input` in `MaterialSKUPickerField` with an Ant Design `Select`:
+- `showSearch`: client-side filter over loaded options
+- Options loaded from `searchLeanModuleListService` on first dropdown open (lazy)
+- Currently selected UUID represented as an option (injected if not in lean list)
+- Magnifying glass `Button` beside the Select still opens the `searchTableService` paged modal
+- `onChange` on the Select calls `onSelect(uuid)` → `handleMaterialChange`
+
+Also fixed modal search bar: replaced invalid `Select` filters with `Input` fields (id, name).
+
+**Files modified:**
+- `src/components/control/MaterialRegisteredUnit.tsx` — redesigned `MaterialSKUPickerField`:
+  `Input` → `Select` with lazy option load; fixed modal search inputs
+- `docs/material-sku-control-migration.md` — (to be updated with section 8 revision)
+
+---
+
+### Update — MaterialRegisteredUnit final architecture (2026-10-29)
+
+Completed the rewrite of `MaterialRegisteredUnit.tsx` to follow the correct migration pattern:
+**no inline HTML in the component — only `fieldMeta` and `popupConfigure`**.
+
+#### What changed
+
+The previous approach (inline `MaterialSKUPickerField` with `Input` + `Button` + `Modal` rendered
+directly in the FC) was incorrect. The correct pattern mirrors the legacy exactly:
+
+- `refMaterialSKUUUID` is a standard `fieldType: 'select'` entry in `getFieldMetaConfig`
+- `popupConfigure.postActionMethod: () => vm.searchBaseBySelector()` triggers the search modal
+- `SelectField.tsx` already reads `postActionMethod` and renders the `SearchOutlined` button
+  next to the `ProFormSelect` automatically — no custom HTML needed
+- `MaterialSKUModal` is a standalone modal; the FC renders it with `open={skuModalOpen}`
+
+#### Update log — 2026-10-29
+
+**Files modified:**
+- `src/components/control/MaterialRegisteredUnit.tsx` — replaced inline `MaterialSKUPickerField`
+  with `fieldMeta`-only approach: added `searchBaseBySelector()` to controller, restored
+  `refMaterialSKUUUID` in `getFieldMetaConfig` with `popupConfigure.postActionMethod`, removed
+  all inline HTML, wired `MaterialSKUModal` via `onOpenSKUSelector` adapter prop
+- `docs/material-sku-control-migration.md` — added section 9 documenting final architecture
+
+**Files created:** (none)
+**Files deleted:** (none — `MaterialSKUPickerField` component removed from within the file)
+
+---
+
+### Update — SearchSelectModal generic component (2026-10-29)
+
+**Context:** Observed that `MaterialSKUModal` in `MaterialRegisteredUnit.tsx` hand-wrote ~130 lines
+of fetch/pagination/state logic that the legacy `ServiceModelSelector` mixin provided generically.
+The legacy `MaterialSkuSelect` only needed a 15-line `initSelectModal()` config object.
+
+**Files created:**
+- `src/components/control/SearchSelectModal.tsx` — Generic `SearchSelectModal<T>` component equivalent
+  to the legacy `ServiceModelSelector` mixin. Callers supply `url`, `searchFields`, `columns`,
+  `buildBody`, `mapRow` and the component handles all fetch/pagination/reset/state internally.
+
+**Files modified:**
+- `src/components/control/MaterialRegisteredUnit.tsx` — Replaced hand-written `MaterialSKUModal`
+  (~130 lines) with a thin 20-line config wrapper (`MaterialSKUModal`) delegating to `SearchSelectModal`.
+  Also removed unused imports (`Button`, `Input`, `Modal`, `Spin`, `Table`, `SearchOutlined`,
+  `useEffect`, `ensureLoggedIn`).
+
+### Update — useSubSelectUnion hook + MaterialRegisteredUnit refactor (2026-10-29)
+
+#### Update log — 2026-10-29
+
+**Files modified:**
+- `src/components/control/useSubSelectUnion.ts` — Added base-select option-seeding after
+  `onBaseModelLoaded` (seeds the display label from loaded model's textField). Fixed
+  `RefObject<AsyncFieldHandle | null>` return type. Fixed duplicate `baseApiConfig` declaration.
+- `src/components/control/MaterialRegisteredUnit.tsx` — Major refactor:
+  - Removed `handleMaterialChange` (~80 lines), `asyncFieldRef` manual management, `apiGet`
+    import, `AsyncFieldHandle` import
+  - Added `getSelectFieldMetaList()`, `getSubSelectFieldMetaList()`, `getSub2/3/4SelectFieldMetaList()`
+    (splits the old monolithic `getFieldMetaConfig()` into per-level methods per `SubSelectUnionConfig`)
+  - Updated `getInitBaseSelectConfig()` return type → `BaseSelectApiConfig`
+  - Updated `getInitSubSelectConfig()` / `getInitSub2/3/4SelectConfig()` return types → `SubSelectApiConfig`
+  - Added `onBaseModelLoaded(baseModel, applyPatch)` — patches `refMaterialSKUName` only
+    (all other fieldList fields handled by the hook automatically)
+  - Added `onOpenSelector` property wired from the React wrapper
+  - Removed `onUpdateUnitConfig` prop (no longer needed; hook handles select option seeding)
+  - React wrapper: replaced manual cascade logic with
+    `useSubSelectUnion<MaterialSKUModel>(controller, valueContent, { fnValueChange, pageMeta })`
+  - Added `handleSkuSelect` — modal selection writes uuid via `fnValueChange` then calls `postUpdate()`
+  - `getFieldMetaConfig()` now delegates to the per-level methods (kept for backward compat)
+
+**Files created:** none
+**Files deleted:** none
+
+### Update — WarehouseAndAreaUnion refactor to useSubSelectUnion (2026-10-30)
+
+#### Update log — 2026-10-30
+
+**Files modified:**
+- `src/components/control/WarehouseAndAreaUnion.tsx` — Refactored to use `useSubSelectUnion`:
+  - Removed `handleWarehouseChange` (~45 lines), `handleAreaChange` (~20 lines), `asyncFieldRef`
+    manual management, `apiGet` import, `AsyncFieldHandle` import
+  - Updated `getInitBaseSelectConfig()` return type → `BaseSelectApiConfig`; removed non-standard
+    `fnSetKey`/`fnSetModel` fields; added `textField: constants.selectFieldName`
+  - Updated `getInitSubSelectConfig()` return type → `SubSelectApiConfig`; removed `postLoadUrl`,
+    `fnSetKey`/`fnSetModel` fields
+  - Changed `getSelectFieldMetaList()` / `getSubSelectFieldMetaList()` to no-arg signatures
+    (hook wires `postLoadHandleModule`); removed inline settings blocks from field meta
+  - Added `onBaseModelLoaded(warehouseModel, applyPatch)` — calls `fnSetWarehouse`,
+    `fnSetWarehouseUUID/Uuid`, and patches `comWarehouseIdField`
+  - `getFieldMetaConfig()` updated to delegate to per-level methods (no-arg); kept for
+    backward compatibility
+  - React wrapper: replaced ~90 lines of manual cascade logic with
+    `useSubSelectUnion<WarehouseModel>(controller, valueContent, { pageMeta, addEmptyFlag })`
+  - `useEffect([currentWarehouseUuid])` now calls hook's `postUpdate()` instead of
+    `asyncFieldRef.current?.postUpdate()`
+
+**Files created:** none
+**Files deleted:** none
+
+### Update — Move includedFieldMetaList merge and handleBaseSelect into useSubSelectUnion (2026-10-30)
+
+#### Update log — 2026-10-30
+
+**Files modified:**
+- `src/components/control/useSubSelectUnion.ts` — Two additions to make the hook complete:
+  - Added `mergeFieldConfigure` import from `AsyncField`
+  - Added `includedFieldMetaList` option to `UseSubSelectUnionOptions` — the hook now applies
+    consumer-provided field meta overrides internally (mirrors `SubSelectUnion.processInputParas`)
+  - Added `handleBaseSelect(uuid)` to `UseSubSelectUnionResult` — writes uuid via `fnValueChange`
+    then calls `postUpdate()`; mirrors `setToBaseModule → loadSelectBaseMetaData({ initValue: uuid })`
+- `src/components/control/MaterialRegisteredUnit.tsx` — Simplified React wrapper:
+  - Removed inline `mergeFieldConfigure` import and merge block (now done inside the hook)
+  - Removed `handleSkuSelect` local function (now `handleBaseSelect` from hook)
+  - Passes `includedFieldMetaList` through hook options instead
+
+**Files created:** none
+**Files deleted:** none
+
+### Update — Move includedFieldMetaList merge, handleBaseSelect, and baseAdvancedModalOpen into useSubSelectUnion (2026-10-30)
+
+#### Update log — 2026-10-30
+
+**Files modified:**
+- `src/components/control/useSubSelectUnion.ts` — Three more framework concerns moved in:
+  - Added `useState` import; added `baseAdvancedModalOpen` / `closeBaseAdvancedModal` state to
+    hook body; hook wires `config.onOpenSelector` to open the modal (if not already set),
+    so controller never holds modal state
+  - Added `baseAdvancedModalOpen: boolean` and `closeBaseAdvancedModal: () => void` to
+    `UseSubSelectUnionResult`
+- `src/components/control/MaterialRegisteredUnit.tsx` — React wrapper simplified:
+  - Removed `useState` and `skuModalOpen` / `setSkuModalOpen` local state
+  - Removed `onOpenSKUSelector` prop and its wiring
+  - Removed `searchBaseBySelector()` method from controller
+  - Removed manual `controller.onOpenSelector = ...` assignment
+  - `popupConfigure.postActionMethod` now calls `this.onOpenSelector?.()` directly
+  - `<MaterialSKUModal>` now receives `open={baseAdvancedModalOpen}` and
+    `onClose={closeBaseAdvancedModal}` from the hook
+
+**Files created:** none
+**Files deleted:** none
