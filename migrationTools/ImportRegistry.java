@@ -86,6 +86,12 @@ public class ImportRegistry {
         // ── shared service helpers ───────────────────────────────────────────────
 
         appendRule(
+            "DocumentManagerFactory.",
+            "import * as DocumentManagerFactory from '@/services/DocumentManagerFactory'",
+            "import * as DocumentManagerFactory from '@/services/DocumentManagerFactory';"
+        ),
+
+        appendRule(
             "getDefaultPrirityCodeIconArray",
             "SystemStandrdMetadataProxy",
             "import { getDefaultPrirityCodeIconArray } from '@/services/SystemStandrdMetadataProxy';"

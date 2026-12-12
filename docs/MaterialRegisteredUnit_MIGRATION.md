@@ -7,6 +7,23 @@ React/TypeScript port of the legacy `MaterialRegisteredUnit.js` + `SubSelectUnio
 compound component. It renders the material-SKU selection row (SKU selector, SKU name,
 unit dropdown, amount, package standard) used in all document item edit panels and pages.
 
+
+## Current working label flow (2026-12-01)
+
+1. Importing `MaterialStockKeepUnitManager` registers SKU, item, material, and foundation resources. `getI18nRootConfig()` returns the typed namespace/prefix/fallback descriptor.
+2. The constructor translates its label template with `ServiceUtilityHelper.resolveI18nKey`, then merges `props.labelObject`. Caller wording and deliberate empty captions take precedence.
+3. Field-meta methods supply translated `labelValue`. `useSubSelectUnion` assembles fields and merges `includedFieldMetaList`; it does not translate captions.
+4. The wrapper passes the final fields and `controller.labelObject` to `AsyncField`, which calls `ServiceUtilityHelper.resolveFieldMetaLabels(fields, { labelObject })`.
+5. The method fills `fieldLabel` for main and inline `postFieldMeta` fields. `InputFieldUnion` forwards that text to the input's ProForm label.
+
+Normal page controllers call the same list method with `{ i18nConfig }`. The hardcoded namespace tables and `buildI18nLabelObject` helper were removed. Correct constructor text alone is insufficient until it reaches `fieldLabel`; the earlier renderer omitted that handoff.
+
+Quantity wording remains caller-specific and controls amount visibility. Unit captions can use a matching label-map entry or explicit metadata key. Selected option text follows the backend data path separately.
+
+See [the current i18n page flow](NEW_UI_I18N_PAGE_FLOW.md#14-special-case--sub-selection-i18n-regression) for precedence and resource ownership. The user confirmed the runtime fix; 23 focused tests passed, including rendered material/warehouse controls and page-controller delegation.
+
+The selection notes below preserve earlier migration sessions. Current cascade assembly, override merging, and updates are owned by `useSubSelectUnion`.
+
 ---
 
 ## Architecture

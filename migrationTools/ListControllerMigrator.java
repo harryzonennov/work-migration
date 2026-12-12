@@ -81,8 +81,7 @@ public class ListControllerMigrator {
 
         Path legacyFile = Paths.get(params.legacyUIProjectUrl + params.legacyRootNodeListControllerUrl);
         if (!Files.exists(legacyFile)) {
-            System.out.println("ListControllerMigrator: legacy file not found, skipping — " + legacyFile);
-            return;
+            throw new IOException("ListControllerMigrator: legacy file not found — " + legacyFile);
         }
 
         String legacy = Files.readString(legacyFile, StandardCharsets.UTF_8);
@@ -121,10 +120,10 @@ public class ListControllerMigrator {
                 content = patched;
                 System.out.println("ListControllerMigrator: patched getDefaultPageMeta in " + targetFile.getFileName());
             } else {
-                System.out.println("ListControllerMigrator: getDefaultPageMeta not found in target, skipping patch.");
+                throw new IOException("ListControllerMigrator: cannot patch getDefaultPageMeta in " + targetFile);
             }
         } else {
-            System.out.println("ListControllerMigrator: getDefaultPageMeta not found in legacy file.");
+            throw new IOException("ListControllerMigrator: getDefaultPageMeta not found in " + legacyFile);
         }
 
         // 3. append custom methods
@@ -180,13 +179,37 @@ public class ListControllerMigrator {
     }
 
     static String extractBraceBlock(String src, int braceOpen) {
+        return extractBalancedBlock(src, braceOpen, '{', '}');
+    }
+
+    // Ignore delimiters in strings and comments when extracting nested metadata.
+    static String extractBalancedBlock(String src, int start, char open, char close) {
         int depth = 0;
-        for (int i = braceOpen; i < src.length(); i++) {
+        char quote = 0;
+        boolean lineComment = false, blockComment = false;
+        for (int i = start; i < src.length(); i++) {
             char c = src.charAt(i);
-            if (c == '{') depth++;
-            else if (c == '}') {
+            char next = i + 1 < src.length() ? src.charAt(i + 1) : 0;
+            if (lineComment) {
+                if (c == '\n') lineComment = false;
+                continue;
+            }
+            if (blockComment) {
+                if (c == '*' && next == '/') { blockComment = false; i++; }
+                continue;
+            }
+            if (quote != 0) {
+                if (c == '\\') i++;
+                else if (c == quote) quote = 0;
+                continue;
+            }
+            if (c == '/' && next == '/') { lineComment = true; i++; continue; }
+            if (c == '/' && next == '*') { blockComment = true; i++; continue; }
+            if (c == '\'' || c == '"' || c == '`') { quote = c; continue; }
+            if (c == open) depth++;
+            else if (c == close) {
                 depth--;
-                if (depth == 0) return src.substring(braceOpen, i + 1);
+                if (depth == 0) return src.substring(start, i + 1);
             }
         }
         return null;
@@ -216,6 +239,20 @@ public class ListControllerMigrator {
         // vm.xxx → this.xxx  AND  vm: vm → vm: this
         ts = ts.replaceAll("\\bvm\\.", "this.");
         ts = ts.replaceAll("\\bvm:\\s*vm\\b", "vm: this");
+
+        // Section cleanup must never delete similarly named column properties
+        // (label, titleIcon, url, etc.) inside legacy fieldMetaList arrays.
+        Map<String, String> fieldMetaLists = new LinkedHashMap<>();
+        Matcher fieldMetaMatcher = Pattern.compile("\\bfieldMetaList:\\s*(\\[)").matcher(ts);
+        while (fieldMetaMatcher.find()) {
+            int start = fieldMetaMatcher.start(1);
+            String fieldMetaList = extractBalancedBlock(ts, start, '[', ']');
+            if (fieldMetaList == null) throw new IllegalArgumentException("Unclosed legacy fieldMetaList");
+            String marker = "__LEGACY_FIELD_META_LIST_" + fieldMetaLists.size() + "__";
+            fieldMetaLists.put(marker, fieldMetaList);
+            ts = ts.substring(0, start) + marker + ts.substring(start + fieldMetaList.length());
+            fieldMetaMatcher = Pattern.compile("\\bfieldMetaList:\\s*(\\[)").matcher(ts);
+        }
 
         // Drop metadata-only top-level keys (whole line)
         ts = dropTopLevelKey(ts, "pageId");
@@ -259,6 +296,11 @@ public class ListControllerMigrator {
         ts = ts.replaceAll(
                 "(id:\\s*'(\\w+)',)(?![\\s\\S]{0,60}labelPath:)",
                 "$1\n                        labelPath: '$2',");
+
+        for (Map.Entry<String, String> entry : fieldMetaLists.entrySet()) {
+            ts = ts.replace(entry.getKey(), entry.getValue());
+        }
+        ts = ts.replace("RefControl.Ids.", "RefControlIds.");
 
         // uuid-only fieldMeta (no labelKey on same or following line): add hidden: true as const, labelKey: 'id'
         ts = ts.replaceAll(

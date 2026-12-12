@@ -12135,3 +12135,595 @@ The legacy `MaterialSkuSelect` only needed a 15-line `initSelectModal()` config 
 
 **Files created:** none
 **Files deleted:** none
+
+### Update — MaterialRegisteredUnit select shows UUID instead of name (2026-11-12)
+
+**Root cause:** `useSubSelectUnion.ts` was passing `textField: subApiConfig.textField` (= `undefined` since neither `getInitSubSelectConfig` nor `getInitBaseSelectConfig` in `MaterialRegisteredUnit` set it). In `SelectField.loadMetaData()`, the branch `if (idField && textField)` requires both fields to be truthy — when `textField` is `undefined` it fell through to `loadSimpleMetaRequest` instead of `loadModelMetaWrapper`. The simple-meta path treats the response as plain `{id, text}` pairs and finds no `text` field, so it renders the raw UUID as the display label.
+
+**Legacy behaviour (verified in SubSelectUnion.js):** `processSubSelectConfig` and siblings apply `vm.subSelectFieldName` (Vue prop) as override, then fall back to `vm.constants.subSelectFieldName = SubSelectUnion.SELECT_FIELD_NAME.NAME = "name"`. The default is always `"name"`. `idField` is defaulted to `"uuid"` in `initBaseSelectMetaSettings`.
+
+**Files modified:**
+- `src/components/control/useSubSelectUnion.ts` — Added `?? 'name'` fallback for `textField` in three places: (1) the initial base field wiring block (~line 308), (2) `postUpdate()` `updateConfig` call (~line 278), (3) `updateSubSelects()` `updateConfig` call (~line 183). All three now match the legacy `constants.subSelectFieldName = "name"` default.
+
+**Files created:** none
+**Files deleted:** none
+
+#### Update log — 2026-11-12 (SELECT_FIELD_NAME constant)
+
+**Files modified:**
+- `src/components/control/useSubSelectUnion.ts` — Added exported `SELECT_FIELD_NAME` constant (`{ NAME: 'name', ID: 'id' }`) mirroring `SubSelectUnion.SELECT_FIELD_NAME` in legacy. Replaced all four `?? 'name'` hardcodes with `?? SELECT_FIELD_NAME.NAME`: three settings `textField` defaults (base wiring block, `postUpdate`, `updateSubSelects`) and the display-label fallback in `handleBaseChange`.
+
+---
+
+### Analysis — Field-copy-after-selection mechanisms (2026-11-13)
+
+Research into all legacy and new UI patterns for copying fields from a selected item into a form model after a selection event.
+
+**Files created:**
+- `docs/FIELD_COPY_AFTER_SELECTION_ANALYSIS.md` — Full comparison of all 7 legacy mechanisms vs new UI coverage; `useSubSelectUnion` call stack; `postUpdate` bug/fix; legacy vs new UI `postUpdate` propagation comparison; `addEmptyFlag` added to `MaterialRegisteredUnitProps`; `useEffect` moved into `useSubSelectUnion` hook with unified `addEmptyFlag` guard (2026-11-16).
+
+### Update — `amount` field not visible in MaterialRegisteredUnit (2026-11-16)
+
+**Root cause:** `MaterialRegisteredUnitController.hiddenAmount()` returns `true` when `this.labelObject.amount` is falsy. `amount` is opt-in (not in `DEFAULT_LABEL_NAMESPACES`) — the consumer must provide it. In legacy, `PurchaseContractMaterialItemControl.getDefaultPageMeta()` set `pageMeta.labelObject = vm.label` (the full `purchaseContractMaterialItem` i18n object including `amount: '数量'`), and `PurchaseContractManager.getItemControlConfig()` passed `labelObject: "label"` (path-resolved to `vm.label`) to `MaterialRegisteredUnit`. In the new UI, `buildAsyncPageMeta()` only puts tab/section title keys in `pageMeta.labelObject`, not the full i18n label map, so `MaterialRegisteredUnit` never received `amount`.
+
+**Files modified:**
+- `src/i18n/locales/zh/supplyChain/PurchaseContract.json` — Added `"amount": "数量"` under `purchaseContractMaterialItem`
+- `src/i18n/locales/en/supplyChain/PurchaseContract.json` — Added `"amount": "Quantity"` under `purchaseContractMaterialItem`
+- `src/pages/logistics/purchaseContract/PurchaseContractMaterialItemController.tsx` — Added `labelObject: { amount: i18n.t('purchaseContract:purchaseContractMaterialItem.amount') }` to the `MaterialRegisteredUnit` refControl paras
+- `docs/FIELD_COPY_AFTER_SELECTION_ANALYSIS.md` — Appended root-cause + fix documentation for the `amount` visibility issue
+
+**Files created:** none
+**Files deleted:** none
+
+### Update — SelectField `handleBaseChange` never invoked bug fix (2026-11-16)
+
+**Root cause:** `SelectField.tsx:selectHandler` (via `useMemo`) had two problems:
+1. **Missing `hasPostLoadHandle` guard** — the early-return condition only checked `hasExplicitHandler`, `hasPostLoad`, `hasKeyMapping`. The base select field for `MaterialRegisteredUnit` (`refMaterialSKUUUID`) has none of these — it relies purely on `postLoadHandleModule`. The guard returned `undefined` for the entire handler, so `onChange` was `undefined` and user selections triggered nothing.
+2. **Stale closure on `settings` prop** — depended on `settings` (the prop snapshot), not `liveSettings` (which prefers `absInput.meta.settings` updated by `updateConfig`). After `postUpdate()` sets `postLoadHandleModule` in state, `selectHandler` was never rebuilt because the prop hadn't changed.
+
+**Legacy comparison:** In legacy `SubSelectUnion.mergeSelectFieldMetaSettingsCore` (line 942), `settings.postLoadHandleModule = settings.fnSetModel` is set directly on `fieldMeta.settings` before render. The legacy select handler reads it at runtime on each `select2:select` event — no stale closure issue.
+
+**Symptom B (useEffect not re-firing on re-selection):** Not a separate bug — the `useEffect` is only for initial load. Re-selection goes through `selectHandler → postLoadHandleModule → handleBaseChange` directly; once Bug A is fixed this path works without the `useEffect` re-firing. The `useEffect` dependency reads from a mutable `valueContent` object (mutated in-place by `deepMergeContent`, no React re-render), so it structurally can't re-fire on re-selection — but it doesn't need to.
+
+**Files modified:**
+- `src/components/control/SelectField.tsx` — Changed `selectHandler` useMemo: (1) added `hasPostLoadHandle` guard (`typeof liveSettings['postLoadHandleModule'] === 'function'`), (2) switched all references from `settings` to `liveSettings`, (3) changed dependency from `[settings, controllerVm]` to `[liveSettings, controllerVm]`
+- `docs/FIELD_COPY_AFTER_SELECTION_ANALYSIS.md` — Appended full bug analysis, legacy comparison, fix documentation, and runtime breakpoint guide
+
+**Files created:** none
+**Files deleted:** none
+
+### Update — Q&A: why `postLoadUrl` absent from `fieldMeta.settings` causes no duplicate HTTP call in legacy (2026-11-17)
+
+**Question:** Legacy `SubSelectUnion` keeps `postLoadUrl` in `fieldMeta.settings`, and `genDefSelect2SelectHandler` also has `postLoadUrl`-triggered HTTP logic. Does legacy trigger a duplicate fetch? Why not? And why does the new UI deliberately omit `postLoadUrl` from `fieldMeta.settings`?
+
+**Answer summary:**
+
+Legacy has no duplicate because the designs are aligned: `genDefSelect2SelectHandler` owns the HTTP fetch, and `fnSetModel` (`postLoadHandleModule`) receives a **fully-loaded model object** — it never makes a second HTTP call. `fnSetBaseModule` simply uses that model to cascade sub-selects.
+
+New UI has an **inverted design**: `handleBaseChange` owns its own fetch (`apiGet(postLoadUrl, { uuid })`). It expects to receive a raw UUID from `genDefSelect2SelectHandler`. If `postLoadUrl` were in `fieldMeta.settings`, `genDefSelect2SelectHandler` would also fetch (`postLoadUrl` fetch #1), then pass the loaded model as `postLoadHandleModule(loadedModel)` to `handleBaseChange`, which would then call `apiGet(postLoadUrl, { uuid: loadedModel })` — fetch #2 with a broken argument type.
+
+| | Fetch owner | `postLoadHandleModule` receives |
+|---|---|---|
+| Legacy | `genDefSelect2SelectHandler` (postLoadUrl in settings) | Full loaded model |
+| New UI | `handleBaseChange` itself (postLoadUrl NOT in settings) | Raw UUID string |
+
+**Files modified:**
+- `docs/FIELD_COPY_AFTER_SELECTION_ANALYSIS.md` — Appended Q&A section with full legacy trace, design inversion table, and explanation
+
+**Files created:** none
+**Files deleted:** none
+
+### Update — Deep investigation: handleBaseChange still not invoked, two remaining bugs (2026-11-17)
+
+**Problem 1 (initial load):** `postUpdate()` runs but `handleBaseChange` is never invoked.
+
+Root cause A: `AsyncField.updateConfig` (line 130) broadcasts the full `oSettings` to EVERY child via `childRefs.current.forEach(child => child.updateConfig(oSettings))`. The `fieldName: 'refMaterialSKUUUID'` key that `useSubSelectUnion.postUpdate()` puts in `oSettings` is completely ignored — all children receive `{ postLoadHandleModule, initValue, getMetaDataUrl, ... }` and all call `loadMetaData()`. The intended targeted update becomes an untargeted broadcast.
+
+Root cause B: `useSubSelectUnion` lines 327-342 wire `postLoadHandleModule` inline on the `fieldMeta.settings` object at render time. But `SelectField.getSelectSettings()` prefers `absInput.meta.settings` (React state) over the prop-level `fieldMeta.settings`. After the first `updateConfig` populates `absInput.meta.settings`, the inline-wired `postLoadHandleModule` is permanently shadowed by the state.
+
+**Problem 2 (re-selection):** `SelectField onChange` (line 353-355) is not invoked.
+
+Likely cause: `ProFormSelect` may not forward `fieldProps.onChange` to the underlying Select. Needs verification — add console.log inside `onChange` callback and inside `selectHandler` to distinguish between "onChange not called" vs "selectHandler not working."
+
+**Required fixes:**
+1. `AsyncField.updateConfig` — add `fieldName`-targeted routing: when `oSettings.fieldName` is present, route to only the matching child ref; broadcast only when `fieldName` is absent.
+2. Verify `ProFormSelect` `onChange` forwarding; may need to move `onChange` to the top-level `ProFormSelect` prop instead of `fieldProps.onChange`.
+
+**Files modified:**
+- `docs/FIELD_COPY_AFTER_SELECTION_ANALYSIS.md` — Added full investigation section with designed call stack, two root causes, summary table, and proposed `AsyncField.updateConfig` fix
+
+**Files created:** none
+**Files deleted:** none
+
+### Update — Fix both problems: genDefSelect2SelectHandler + SelectField onChange (2026-11-17)
+
+**Root cause (same for both problems):** `genDefSelect2SelectHandler` only calls `postLoadHandleModule` inside the `if (postLoadUrl)` httpRequest branch. When `postLoadUrl` is absent (deliberately, since `handleBaseChange` owns its own fetch), the handler writes the key value and exits — `postLoadHandleModule` (`handleBaseChange`) is never called. This breaks both the initial load path (via `applyInitKeyAndFetch → selectHandlerRef.current(...)`) and the user re-selection path.
+
+**Second problem:** `onChange` in `SelectField` was conditionally `undefined` when `selectHandler` was `undefined`. `ProFormSelect`'s `createField.js` wraps `fieldFieldProps` in `useDeepCompareMemo` — once `undefined` is memoized for `onChange` on the first render, it stays `undefined` even after `selectHandler` is later built, so antd Select never has an `onChange` registered.
+
+**ProFormSelect confirmed:** `fieldProps.onChange` IS forwarded correctly by ProFormSelect through `createField.js` — the spread `{ onChange: wrapperFn, ...fieldProps }` means our `fieldProps.onChange` overwrites the wrapper. Not the source of the bug.
+
+**Files modified:**
+- `src/services/ServiceUtilityHelper.ts` — Added `else if (oSettings.postLoadHandleModule) { oSettings.postLoadHandleModule(keyValue); }` branch in `genDefSelect2SelectHandler` after the `if (postLoadUrl)` block
+- `src/components/control/SelectField.tsx` — Changed `onChange` from conditional `selectHandler ? ... : undefined` to always-stable function that reads `selectHandlerRef.current` at call time
+- `docs/FIELD_COPY_AFTER_SELECTION_ANALYSIS.md` — Updated investigation with exact call stack, ProFormSelect source analysis, confirmed fixes
+
+**Files created:** none
+**Files deleted:** none
+
+#### Update log — 2026-11-17 (selectHandlerRef.current null — extendObject mutation bug)
+
+**Files modified**
+- `src/components/control/SelectField.tsx` — `updateConfig`: spread `absInput.meta.settings` into a new object before passing to `extendObject` so the returned reference is always new; `useMemo([liveSettings])` now re-triggers after every `updateConfig` call. Same fix applied to the `fieldMeta` branch. Root cause: `extendObject` mutates `baseObject` in place and returns the same reference — `liveSettings` reference was unchanged so `selectHandler` was never rebuilt after `updateConfig` wrote `postLoadHandleModule` into settings.
+
+**Files modified (docs)**
+- `docs/FIELD_COPY_AFTER_SELECTION_ANALYSIS.md` — appended Session 3 bug investigation: root cause analysis of `extendObject` mutation semantics, timing of `useMemo` deps check, comparison of `fieldMeta` watch path vs `updateConfig` path, fix description, and updated 3-row summary table.
+
+---
+
+### Update — SelectField getFieldKey() missing tier-3 fallback (2026-11-18)
+
+**Root cause**: `SelectField.tsx` `useMemo` computed `fieldName` for `buildInitSelectHandler` by reading only `liveSettings['keyField'] ?? liveSettings['uuidField']`. When neither key was in settings (common for sub-select fields that only carry `idField`/`textField`), `fieldName` resolved to `undefined` and `buildInitSelectHandler` always threw `para3MissOrConfigSelectField`. The legacy `Select2Field.getFieldKey()` had a 3-tier fallback: `settings.uuidField` → `fieldMeta.fieldKey` → `fieldMeta.fieldName` — tier-3 was entirely missing in the new UI.
+
+**Fix**: Added local `getFieldKey()` function in `SelectField.tsx` mirroring the legacy `Select2Field.getFieldKey()` override (tier-1: `liveSettings['uuidField']`, tier-2+3: delegated to `absInput.getFieldKey()` which covers `fieldMeta.fieldKey ?? fieldMeta.fieldName`). Used this function in both the `hasKeyMapping` guard and `fieldName` passed to `buildInitSelectHandler`. Removed stale debug `_isSkuField` console.log block.
+
+**Files modified**
+- `src/components/control/SelectField.tsx` — added `getFieldKey()` (legacy `Select2Field.getFieldKey()` equivalent); replaced `hasKeyMapping` guard to use `getFieldKey()`; replaced `fieldName:` in `buildInitSelectHandler` call to use `getFieldKey()`; removed debug `_isSkuField` block.
+
+---
+
+### Update — buildInitSelectHandler wrong branch when only postLoadHandleModule set (2026-11-19)
+
+**Root cause**: `buildInitSelectHandler` only entered `genDefSelect2SelectHandler` when `postLoadUrl` or `postLoadUrlBack` was present (`hasPostLoad`). Fields like `refMaterialSKUUUID` that have `postLoadHandleModule` but no `postLoadUrl` fell through to the simple `else if (fieldName && parentContent)` branch — which only calls `setFieldValueWrapper` and ignores `fieldList`, `postSubModule`, `postLoadHandleModule`, and all other settings. `genDefSelect2SelectHandler` already handles the `postLoadHandleModule`-only case internally (line 2026–2030: calls `postLoadHandleModule(keyValue)` directly when `postLoadUrl` is absent).
+
+**Fix**: Added `hasPostLoadHandle` check alongside `hasPostLoad` as the entry condition for `genDefSelect2SelectHandler`, so any field with `postLoadHandleModule` takes the full handler path.
+
+**Files modified**
+- `src/services/ServiceUtilityHelper.ts` — `buildInitSelectHandler`: added `hasPostLoadHandle` variable; changed `if (hasPostLoad)` to `if (hasPostLoad || hasPostLoadHandle)` so fields with only `postLoadHandleModule` enter `genDefSelect2SelectHandler` instead of the simple write-back branch.
+
+---
+
+### Update — applyPatch in useSubSelectUnion silently discarded when fnValueChange absent (2026-11-19)
+
+**Problem**: After `applyFieldList` produced the correct patch (e.g. `{packageStandard, refMaterialSKUId, refMaterialTemplateUUID, unitPrice, unitPriceDisplay}`), the UI text fields did not update.
+
+**Root cause — two layered gaps**:
+
+1. `useSubSelectUnion.applyPatch` opened with `if (!fnValueChange) return` — this blocked **both** the data model update (`fnValueChange(patch)`) and the ProForm UI update (`formRef.setFieldsValue`) when `fnValueChange` was absent.
+
+2. `RefControl.tsx` rendered `MaterialRegisteredUnit` without passing `fnValueChange` at all. The legacy Vue stack called `SubSelectUnion.fnSetModel` which mutated the controller's reactive data directly; in React the equivalent is `fnValueChange` → `Object.assign(parentContent, patch)` + `formRef.setFieldsValue(patch)`, but `RefControl` was never wired up to supply it.
+
+**Data flow after fix** (complete workflow):
+
+```
+User selects refMaterialSKUUUID in SelectField
+  └─ SelectField.onChange → selectHandler (built by buildInitSelectHandler)
+       └─ genDefSelect2SelectHandler fires
+            ├─ setFieldValueWrapper({ fieldName: 'refMaterialSKUUUID', newValue: uuid })
+            │    └─ parentContent.refMaterialSKUUUID = uuid
+            └─ postLoadHandleModule(uuid)   ← wired by useSubSelectUnion.postUpdate()
+                 └─ handleBaseChange(uuid) in useSubSelectUnion
+                      ├─ applyPatch({ refMaterialSKUUUID: uuid })   ← write key immediately
+                      ├─ apiGet(postLoadUrl, { uuid })              ← fetch SKU model
+                      ├─ applyFieldList(skuModel, fieldList, patch) ← build field patch
+                      └─ applyPatch(patch)
+                           ├─ fnValueChange(patch)                  ← (Part 1) mutate controller model
+                           │    └─ Object.assign(parentContent[uiModelSubPath], patch)
+                           └─ formRef.setFieldsValue({ uiModelSubPath: patch })  ← (Part 2) update ProForm UI
+```
+
+**Fix Part 1 — `useSubSelectUnion.ts`**: Removed `if (!fnValueChange) return` early-exit guard. Split into `fnValueChange?.(patch)` (optional call) and unconditional `formRef.setFieldsValue` path, so ProForm UI always updates when `pageMeta.parentController.formRef` exists.
+
+**Fix Part 2 — `RefControl.tsx`**: Derived `fnValueChange` from `pageMeta.parentController` and passed it to `MaterialRegisteredUnit`. The derived function mutates `parentContent[uiModelSubPath]` in place (keeps controller data model in sync for save/submit) then calls `parentCtrl.formRef.current.setFieldsValue` (keeps ProForm UI in sync).
+
+**Files modified**
+- `src/components/control/useSubSelectUnion.ts` — `handleBaseChange.applyPatch`: removed `if (!fnValueChange) return` guard; changed `fnValueChange(patch)` to `fnValueChange?.(patch)`; `formRef.setFieldsValue` path now always runs when `formRef` is present.
+- `src/components/control/RefControl.tsx` — added `derivedFnValueChange` derived from `pageMeta.parentController`; passed it as `fnValueChange` prop to `MaterialRegisteredUnit`.
+
+---
+
+### Update — `RefControl.derivedFnValueChange` double sub-path extraction (2026-11-22)
+
+**Investigation only — no files modified.**
+
+#### Finding
+
+`RefControl.derivedFnValueChange` (lines 95–113) has a `uiModelSubPath` drill-down (`parentContent[uiModelSubPath]`) that causes a double-extraction bug at runtime.
+
+By the time `parentContent` arrives at `RefControl`, it has **already been extracted** by `AsyncSectionFactory.getSectionParentContent()` (which calls `fetchObjValueByPath(parentContent, sectionMeta.parentContentPath)`). So `parentContent` is already the sub-node `{ splitEnableFlag:1, parentDocId:..., ... }`. The subsequent `parentContent['purchaseContractMaterialItemUIModel']` call returns `undefined`, the patch is lost, and `formRef.setFieldsValue` is called at the wrong nesting level.
+
+A secondary attempt to drill down in `AsyncField.tsx` lines ~167–170 (`refParentContent` computation) also assumes the content is the top-level object, compounding the problem.
+
+#### Legacy comparison
+
+`getUIModelSubPath` / `uiModelSubPath` **does not exist in any legacy JS file** — it was introduced in the new React migration. In legacy, `RefControl` received the already-extracted sub-node (identical to now) and patched it directly via `vm.$set(parentContent, fieldName, newValue)`. Vue 2 reactivity through shared object references propagated changes upward automatically — no second drill-down was needed or attempted.
+
+#### Fix direction (not yet applied)
+
+Remove the `uiModelSubPath` branch entirely from `derivedFnValueChange` in `RefControl.tsx`. Always patch directly onto `parentContent` (it is already the sub-node) and call `formRef.setFieldsValue(patch)` flat — no `uiModelSubPath` wrapper.
+
+Full analysis written to `docs/FIELD_COPY_AFTER_SELECTION_ANALYSIS.md` under "Session 5".
+
+#### Update log — 2026-11-23
+
+**Files modified**
+- `src/components/control/AsyncField.tsx` — replaced 5-line `refParentContent` drill-down with direct cast; `parentContent` is already the sub-node after `AsyncSectionFactory.getSectionParentContent()`.
+- `src/components/control/RefControl.tsx` — removed `uiModelSubPath` branch from `derivedFnValueChange`; now always patches `parentContent` flat and calls `formRef.setFieldsValue(patch)` without sub-path wrapping.
+
+#### Update log — 2026-11-23 (Session 6)
+
+**Files modified**
+- `src/components/control/useSubSelectUnion.ts` — `applyPatch`: removed `uiModelSubPath` branch from `setFieldsValue` call. Same root cause as Session 5: `parentContent` is already the sub-node, so the form patch must be flat. The `uiModelSubPath`-wrapped patch (`{ purchaseContractMaterialItemUIModel: patch }`) resolved nothing in ProForm and silently dropped the UI update for `refMaterialSKUId`, `refMaterialSKUName`, `packageStandard` after SKU selection.
+
+#### Update log — 2026-11-23 (Session 7)
+
+**Root cause**: Session 6 fix was incorrect — it conflated two separate concerns. The form patch must be **nested** (`{ [uiModelSubPath]: patch }`) for ProForm to find the field (registered at `['purchaseContractMaterialItemUIModel', 'refMaterialSKUId']` by the outer AsyncEditUnion). The data mutation stays flat because `parentContent` is already the sub-node. Session 5's fix to `AsyncField` and `RefControl` data mutation was correct; Session 6's `setFieldsValue` change was wrong and reverted.
+
+**Files modified**
+- `src/components/control/useSubSelectUnion.ts` — reverted Session 6 change; restored `uiModelSubPath` wrap in `setFieldsValue`, with comment explaining the flat-data / nested-form split.
+- `src/components/control/RefControl.tsx` — added `uiModelSubPath` wrap back to `setFieldsValue` in `derivedFnValueChange`; data mutation (`Object.assign`) stays flat.
+
+#### Update log — 2026-11-23 (Session 8)
+
+**Root cause**: `formRef.current` was always null at `useSubSelectUnion.ts` line 219 because `fieldMeta.settings.postLoadHandleModule: handleBaseChange` contained a closure that captured `pageMeta` directly. ProForm's `useDeepCompareMemo` traversed `handleBaseChange` → `pageMeta` → `parentController` → `formRef` → circular reference → warning "There may be circular references" → bail out before ProForm mounted → `formRef.current` never populated.
+
+**Fix**: Store `pageMeta` and `fnValueChange` in refs at the top of `useSubSelectUnion`. `handleBaseChange` reads from `pageMetaRef.current` and `fnValueChangeRef.current` at call time instead of closing over the live values. The deps array for `handleBaseChange` dropped `pageMeta` and `fnValueChange`. The settings object stored in `fieldMeta.settings` now holds a stable function reference with no circular chain through `pageMeta`.
+
+**Files modified**
+- `src/components/control/useSubSelectUnion.ts` — added `fnValueChangeRef` and `pageMetaRef` refs; `handleBaseChange` reads via refs instead of closure captures; removed `fnValueChange` and `pageMeta` from `useCallback` dep array.
+
+**Files modified (docs)**
+- `docs/FIELD_COPY_AFTER_SELECTION_ANALYSIS.md` — added "Session 8" section documenting the circular reference root cause and ref-based fix.
+
+#### Update log — 2026-11-23 (Session 9)
+
+**Root cause**: Fields `refMaterialSKUId`, `packageStandard` rendered as empty `value=""` even though `parentContent` contained the correct values. `InputField` renders `<ProFormText name={namePath}/>` — ProForm resolves display values from its form store (keyed by `namePath`), not from `parentContent` props. The outer `AsyncEditUnion` passes `parentContentPath='purchaseContractMaterialItemUIModel'` to its `AsyncField`, which registers fields at `['purchaseContractMaterialItemUIModel', 'refMaterialSKUId']`. But `MaterialRegisteredUnit`'s inner `AsyncField` received no `parentContentPath`, so it registered fields at flat `['refMaterialSKUId']` — no match in the form store → empty.
+
+**Fix**: Thread `parentContentPath` from outer `AsyncField` → `RefControl` → `MaterialRegisteredUnit` → inner `AsyncField`.
+
+**Files modified**
+- `src/components/control/AsyncField.tsx` — pass `parentContentPath` to `RefControl` in both render paths
+- `src/components/control/RefControl.tsx` — add `parentContentPath` to props, pass to `MaterialRegisteredUnit`
+- `src/components/control/MaterialRegisteredUnit.tsx` — add `parentContentPath` to props, pass to inner `AsyncField`
+
+**Files modified (docs)**
+- `docs/FIELD_COPY_AFTER_SELECTION_ANALYSIS.md` — added "Session 9" section
+
+#### Update log — 2026-11-24 (Session 9b)
+
+**Same `parentContentPath` threading fix applied to `WarehouseAndAreaUnion`** — identical structural problem: inner `AsyncField` had no `parentContentPath`, so warehouse/area fields registered at flat names and showed empty.
+
+**Files modified**
+- `src/components/control/WarehouseAndAreaUnion.tsx` — add `parentContentPath` to `WarehouseAndAreaUnionProps`, destructure, pass to inner `AsyncField`
+- `src/components/control/RefControl.tsx` — pass `parentContentPath` explicitly to `WarehouseAndAreaUnion` (was not covered by the `resolvedParas` spread since `parentContentPath` comes from the `RefControl` prop, not from `paras`)
+
+#### Update log — 2026-11-24 (Session 10)
+
+**Root cause**: `refUnitUUID` (and `refUnitUUID2/3/4`) rendered as a plain text input instead of a select. These fields are defined in `MaterialRegisteredUnitController.getSubSelectFieldMetaList()` as `postFieldMeta` children of the `amount` field (with `fieldType: 'select'` and unit select settings). `AsyncField` was not rendering `postFieldMeta` at all — it only rendered the top-level field, so `refUnitUUID` fell through as a default text input from the `standardEditFieldMeta` merge (which has no `fieldType`).
+
+Legacy behavior: `AsyncControlElement.js:1809` renders `fieldMeta.postFieldMeta` entries via `v-for` as additional `InputFieldUnion` children inside the same column wrapper, immediately after the main field.
+
+**Fix**: `AsyncField.tsx` — after rendering the main `InputFieldUnion` for a standard field, iterate `fieldMeta.postFieldMeta` and render each entry as a sibling `InputFieldUnion` inside the same column `div`. `InputFieldUnion` dispatches to `SelectField` when `fieldType: 'select'`, so `refUnitUUID` now renders as a select.
+
+**Files modified**
+- `src/components/control/AsyncField.tsx` — render `postFieldMeta` entries inline after main field
+
+#### Update log — 2026-11-24 (Session 11)
+
+**Issue 1 — Duplicate `refUnitUUID` text input**
+
+Root cause: `MaterialRegisteredUnitController.standardEditFieldMeta()` returns a top-level `refUnitUUID` entry (`required: true`, `updatePrice`). `mergeFieldConfigure` matches by `fieldName` on the top-level list, but `refUnitUUID` lives as a `postFieldMeta` child of `amount` (not top-level). No match was found, so `ServiceCollectionsHelper.mergeList` pushed it as a NEW top-level entry — `AsyncField` rendered it as a plain text input (no `fieldType`).
+
+Fix: Extended `mergeFieldConfigure` in `AsyncField.tsx` to two passes:
+1. First separate config entries that match a top-level field from those that don't.
+2. Matched entries merge normally via `mergeList`.
+3. Unmatched entries scan `postFieldMeta` children across all top-level entries. If a matching child is found, the config entry is merged into that `postFieldMeta` child via `extendObject`. Only if no `postFieldMeta` child matches is the entry appended as a new top-level entry (original fallback).
+
+**Issue 2 — `refUnitUUID` select shows raw UUID as label**
+
+Root cause: `useSubSelectUnion.updateSubSelects` wired sub-select fields with `getMetaDataUrl`, `method`, `requestData`, `idField`, `textField` but no `initValue`. When `SelectField.loadMetaData` ran, it fetched the full options list but had no value to match against, so AntD displayed the raw UUID from the form store.
+
+Legacy equivalent: `SubSelectUnion.processInitSelectConfigCore` (line 735) sets `initValue: keyValue` where `keyValue = vm.getValueFromFieldMeta(subSettings.keyFieldName)` — the CURRENT field value from `content`.
+
+Fix: In `updateSubSelects`, read `valueContent[fieldName]` for each sub-select level and pass it as `initValue` in the `updateConfig` settings call. `SelectField.loadModelMetaWrapper` → `resolveFieldInitValue` reads `initValue` from settings, includes it in the fetch request as a hint, and after the options load calls `formInstance.setFieldValue` to show the matching label.
+
+**Files modified**
+- `src/components/control/AsyncField.tsx` — `mergeFieldConfigure`: two-pass strategy; unmatched config entries merge into `postFieldMeta` children when a match is found, avoiding spurious top-level entries
+- `src/components/control/useSubSelectUnion.ts` — `updateSubSelects`: add `initValue: currentSubUuid` to each sub-select level's `updateConfig` settings call when the current UUID is non-empty
+
+#### Update log — 2026-11-24 (Session 12)
+
+**Issue A — `refUnitUUID` options list shows all material SKUs instead of units**
+
+Root cause: `AsyncField.updateConfig` broadcast `oSettings` to ALL children via `childRefs.forEach`. When `useSubSelectUnion.updateSubSelects` called `asyncFieldRef.current.updateConfig({ fieldName: 'refUnitUUID', settings: { getMetaDataUrl: 'loadMaterialSKUUnitListService', ... } })`, that call also reached `refMaterialSKUUUID`'s `SelectField` (and all others). `SelectField.updateConfig` merges settings and calls `loadMetaData()` unconditionally — so the base select's `searchLeanModuleListService` URL got merged into `refUnitUUID`'s settings, and `refUnitUUID`'s settings got applied to all fields.
+
+Legacy equivalent: `SubSelectUnion.updateSubFieldIns` explicitly looks up the specific child ref via `ServiceFieldMetaUtility.filterInputIns({ fieldName })` and calls `updateConfig` only on that one ref.
+
+Fix: `AsyncField.updateConfig` — when `oSettings.fieldName` is specified, look up `childRefs.current.get('proform-${fieldName}')` and call `updateConfig` only on that child. Fall back to broadcast only when no `fieldName` is provided.
+
+**Issue B — `amount` and `refUnitUUID` not sharing col-md-4 space side by side**
+
+Root cause: `AsyncField` rendered `amount` and `refUnitUUID` (postFieldMeta) as siblings with no inner grid structure — both filled the full outer `col-md-4` and stacked vertically.
+
+Legacy behavior (AsyncControlElement.js:1613-1624 + template lines 1804-1815):
+- `computedInputClass` = `col-md-8 / (postFieldMeta.length + 1)` per sub-field. With 1 post field: `8/2 = 4` → `col-md-4` each.
+- Main field and each post field get their own `<div class="col-md-4">` wrapper inside the outer `col-md-4` column, rendered as flex siblings.
+
+Fix: When a standard field has `postFieldMeta`, wrap main + post fields in `<div className="row">` with each field in a `<div className={innerColClass}>`. Legacy formula `col-md-8/fieldSize` reserves `col-md-4` for the horizontal label; React fields have vertical labels inside each sub-column, so we use `col-md-12/fieldSize` instead — same equal-split intent. For 1 post field: `12/2 = col-md-6` each (50/50).
+
+**Files modified**
+- `src/components/control/AsyncField.tsx`:
+  - `updateConfig`: target specific child by `fieldName` key instead of broadcasting to all children
+  - standard field render: when `postFieldMeta` exists, wrap main + post fields in inner `<div class="row">` with computed `col-md-${12/(N+1)}` per field (50/50 for 1 post field)
+
+### Update — MaterialStockKeepUnitManager migration (2026-11-24)
+
+**Files created**
+- `IntelligentUI/src/services/platform/MaterialStockKeepUnitManager.ts` — full port of legacy `MaterialStockKeepUnitManager.js` static members: `DOC_ACTION_CODE`, `constants` (all 9 URL paths, stripped of `.html` extension and `../` prefix), `getResourceId`, `getDocumentType`, `getDummyDocumentType`, `getRootNodeInstId`, `getItemNodeInstId`, `getI18nRootConfig`, `getI18nItemConfig`, `getStatusIconArray`, `getTraceModeArray`, `getTraceLevelArray`, `getDocumentPopoverContent`; extends `ServiceManager`
+
+**Files modified**
+- `IntelligentUI/src/components/control/MaterialRegisteredUnit.tsx` — added import of `MaterialStockKeepUnitManager`; replaced all 4 hardcoded `'materialStockKeepUnit/loadMaterialSKUUnitListService'` (non-existent endpoint) with `MaterialStockKeepUnitManager.constants.loadMaterialSKUUnitListURL` (`materialStockKeepUnit/getAllMaterialSKUUnitList`) in `getInitSubSelectConfig`, `getInitSub2SelectConfig`, `getInitSub3SelectConfig`, `getInitSub4SelectConfig`; wired `getI18nConfig()` to `MaterialStockKeepUnitManager.getI18nRootConfig()` instead of returning `{}`
+- `IntelligentUI/src/components/control/AsyncField.tsx` — removed stale `declare const MaterialStockKeepUnitManager: any` TODO (manager now properly typed and importable)
+
+### Update — SelectField updateConfig stale-state fix (2026-11-24)
+
+**Problem**: After `updateConfig` merged new settings (including `getMetaDataUrl`) into `absInput.meta.settings` via `setMeta`, the immediately-scheduled `setTimeout(() => loadMetaData(), 0)` fired before React flushed the state update. `loadMetaData` called `getSelectSettings()` which read the stale `absInput.meta.settings` (still empty `getMetaDataUrl`) and returned early without loading options.
+
+**Root cause**: `setMeta` is async React state — it schedules a re-render but does not synchronously update `absInput.meta`. Any code that runs before the re-render (including `setTimeout` with 0ms delay) sees the old state.
+
+**Fix**: Added `pendingSettingsRef` (a `useRef`) in `SelectField`. `updateConfig` writes the merged settings to this ref synchronously before calling `setMeta`, and clears it inside the `setMeta` updater when React finally re-renders. `getSelectSettings` prefers `pendingSettingsRef.current` over `absInput.meta.settings` — so `loadMetaData` always reads the latest settings even before the React re-render.
+
+**Files modified**
+- `IntelligentUI/src/components/control/SelectField.tsx` — added `pendingSettingsRef`; `getSelectSettings` prefers the ref; `updateConfig` writes merged settings to ref synchronously and clears it inside `setMeta` updater
+
+### Update — SelectField pendingMetaRef covers fieldMeta path (2026-11-24)
+
+**Files modified**
+- `IntelligentUI/src/components/control/SelectField.tsx` — replaced `pendingSettingsRef` with unified `pendingMetaRef` (`{ settings?, fieldMeta? }`); `updateConfig` writes both `mergedFieldMeta` and `mergedSettings` into the ref synchronously; `getSelectSettings` checks `pendingMetaRef.current.settings` first, then `pendingMetaRef.current.fieldMeta?.settings`, before falling back to stale React state — covers the case where only `fieldMeta` (not `settings`) is updated and the settings come from `fieldMeta.settings`
+
+### Update — MaterialRegisteredUnit sub-select fixes (2026-11-25)
+
+**Problem 1 — `getSubModuleUpdatedKeyValue` wrong branch for plain MaterialStockKeepUnit**
+
+Legacy condition `baseModel.refMaterialSKUUUID !== baseModel.uuid` is meant to detect a RegisteredProduct baseModel (which carries `refMaterialSKUUUID` pointing to its parent SKU). But `MaterialStockKeepUnitUIModel` does NOT have `refMaterialSKUUUID` — the field only exists on `RegisteredProductUIModel`. With a plain SKU baseModel the field is `undefined`, which is always `!== uuid`, so the guard fires incorrectly and returns `undefined` as the sub-select key.
+
+Fix: guard must also check presence — `baseModel.refMaterialSKUUUID && baseModel.refMaterialSKUUUID !== baseModel.uuid`.
+
+**Problem 2 — `idField`/`textField` wrongly added for `metaOnly` configs**
+
+`getAllMaterialSKUUnitList` returns `Map<String,String>` (UUID→name). Legacy `SubSelectUnion.updateSubFieldIns` passes raw `subSettings` directly with no `idField`/`textField` for `metaOnly` configs. `SelectField.loadMetaData` only takes the `loadModelMetaWrapper` path (which expects `[{id,text}]` list) when both `idField` AND `textField` are present. Without them it uses `loadSimpleMetaRequest` — the correct path for map responses.
+
+Our `useSubSelectUnion` was unconditionally adding `idField: 'uuid'` and `textField: 'name'` as defaults, forcing `loadModelMetaWrapper` and breaking the map response format.
+
+Fix: omit `idField`/`textField` when `subApiConfig.metaOnly` is true.
+
+**Files modified**
+- `IntelligentUI/src/components/control/MaterialRegisteredUnit.tsx` — `getSubModuleUpdatedKeyValue`: added presence guard on `refMaterialSKUUUID` before comparing to `uuid`
+- `IntelligentUI/src/components/control/useSubSelectUnion.ts` — `updateSubSelects`: `idField`/`textField` only included when `metaOnly` is falsy
+
+### Analysis — MaterialRegisteredUnit sub-select: legacy source references (2026-11-25)
+
+Detailed tracing of where the two sub-select fix decisions come from in legacy code.
+
+---
+
+#### Problem 1 — `getSubModuleUpdatedKeyValue` condition
+
+**New TS file**: `IntelligentUI/src/components/control/MaterialRegisteredUnit.tsx:334`
+**Legacy source**: `admin/js/component/template/MaterialRegisteredUnit.js:212`
+
+```javascript
+// MaterialRegisteredUnit.js:212-218
+getSubModuleUpdatedKeyValue: function(baseModel) {
+    // In case baseModel is registeredProduct
+    if (baseModel.refMaterialSKUUUID !== baseModel.uuid) {
+        return baseModel.refMaterialSKUUUID;
+    }
+    return baseModel ? baseModel.uuid: '';
+},
+```
+
+The base class default is at `SubSelectUnion.js:375`:
+```javascript
+getSubModuleUpdatedKeyValue: function(baseModel) {
+    var vm = this;
+    var uiModel = vm.comListSubPath ? baseModel[vm.comListSubPath]: baseModel;
+    return ServiceUtilityHelper.fetchObjValueByPath(uiModel, vm.getSubKeyFieldName());
+},
+```
+The base reads `baseModel.refUnitUUID` (the sub-select field name). `MaterialRegisteredUnit` overrides this only to handle the `RegisteredProduct` case — when the base model is a `RegisteredProduct`, its own `uuid` is a registered-product UUID, but `refMaterialSKUUUID` points to the actual parent SKU whose units should be loaded.
+
+**Backend confirmation**: `refMaterialSKUUUID` only exists on `RegisteredProductUIModel.java:47`. `MaterialStockKeepUnitUIModel.java` has no such field. When the selector shows a plain `MaterialStockKeepUnit`, `baseModel.refMaterialSKUUUID` is `undefined` — which is always `!== baseModel.uuid` — causing the guard to fire wrongly and return `undefined` as `baseUUID` in the sub-select request.
+
+**Fix**: add presence check: `baseModel.refMaterialSKUUUID && baseModel.refMaterialSKUUUID !== baseModel.uuid`.
+
+---
+
+#### Problem 2 — `idField`/`textField` and `metaOnly` for `getAllMaterialSKUUnitList`
+
+**New TS file**: `IntelligentUI/src/components/control/useSubSelectUnion.ts:204`
+**Legacy source**: `admin/js/component/template/SubSelectUnion.js:500` + `admin/js/component/basicElements/AsyncControlElement.js:795`
+
+**Legacy `updateSubFieldIns` (SubSelectUnion.js:500-514)**:
+```javascript
+updateSubFieldIns: function(oSettings) {
+    var subSettings = oSettings.subSettings;
+    if (subSettings) {
+        var subSelectFieldInput = ServiceFieldMetaUtility.filterInputIns({ vm: vm, fieldName: fieldName });
+        if (subSelectFieldInput && subSelectFieldInput[AsyncPage.METHOD.UPDATE_CONFIG]) {
+            subSettings.getMetaDataUrl = subSettings.url;  // copies url → getMetaDataUrl
+            subSelectFieldInput.updateConfig({ settings: subSettings });
+        }
+    }
+},
+```
+It passes `subSettings` raw — it only adds `getMetaDataUrl = url`. No `idField`/`textField` added.
+
+**Legacy `loadMetaData` branch (AsyncControlElement.js:795-828)**:
+```javascript
+loadMetaData: function () {
+    var settings = vm.getSelect2Settings();
+    if (settings.getMetaDataUrl) {
+        var requestUrl = AsyncPage.getValueOrFunction(settings.getMetaDataUrl);
+        if (settings.idField && settings.textField) {
+            vm.loadModelMetaWrapper({ url: requestUrl });   // model-type: expects [{id,text,...}] with custom fields
+        } else {
+            ServiceUtilityHelper.loadMetaRequest({ url: requestUrl, ... });  // simple: expects [{id, text}]
+        }
+    }
+},
+```
+Without `idField`+`textField`, it always uses `loadMetaRequest` (the simple path).
+
+**Backend response shape — `getSelectMap` (ServiceEntityManager.java:669-688)**:
+```java
+public static <T> String getSelectMap(Map<T, String> resourceMap, boolean includeKey) {
+    List<SelectMapModel> resultList = new ArrayList<>();
+    for (T key : resourceMap.keySet()) {
+        SelectMapModel m = new SelectMapModel();
+        m.setId(key);
+        m.setText(resourceMap.get(key));   // includeKey=false → text = name only
+        resultList.add(m);
+    }
+    return JSONArray.fromObject(resultList).toString();  // → [{id: uuid, text: name}, ...]
+}
+```
+`getAllMaterialSKUUnitList` calls `getMapMeta(... includeKey=false)` → returns `[{id: uuid, text: unitName}, ...]`.
+This is the standard `{id, text}` shape — exactly what `loadMetaRequest` / `loadSimpleMetaRequest` handles.
+
+**`metaOnly: true` — not consumed in legacy**: `metaOnly` appears only in JSDoc comments as documentation in `MaterialRegisteredUnit.js:227,241,270,299,328` and `WarehouseAndAreaUnion.js:209`. It is **never read** by `AsyncControlElement`, `SubSelectUnion`, `ServiceUtilityHelper`, or `ServiceHttpRequestHelper`. It is a documentation marker only.
+
+**Root cause of our bug**: `useSubSelectUnion` added `idField: 'uuid'` and `textField: 'name'` as unconditional defaults. With both present, `SelectField.loadMetaData` routes to `loadModelMetaWrapper` (the model-type path) which calls `loadModelMetaRequest` expecting custom `idField`/`textField` mapping — not matching the `{id, text}` response from `getSelectMap`. Removing `idField`/`textField` when `metaOnly` is true makes the call take the simple path, matching legacy behaviour.
+
+**Fix**: omit `idField`/`textField` from `updateConfig` settings when `subApiConfig.metaOnly` is true — mirrors legacy which never adds them for `metaOnly` sub-select configs.
+
+### Analysis — useSubSelectUnion: textField default had no basis in legacy (2026-11-25)
+
+**New TS file**: `IntelligentUI/src/components/control/useSubSelectUnion.ts:216`
+**Legacy source**: `admin/js/component/template/SubSelectUnion.js:626-641`
+
+**Legacy `processSubSelectConfig` (SubSelectUnion.js:634)**:
+```javascript
+processSubSelectConfig: function(baseModule) {
+    var oInitSubSettings = vm.getInitSubSelectConfig(baseModule);
+    oInitSubSettings.keyFieldName = vm.getSubKeyFieldName();
+    oInitSubSettings.textField = vm.subSelectFieldName ? vm.subSelectFieldName : oInitSubSettings.textField;
+    // ...
+    oInitSettings = vm.processInitSelectConfigCore(oInitSettings, meta);
+    return oInitSettings;
+},
+```
+
+The same pattern repeats for `processSub2SelectConfig` (line 654), `processSub3SelectConfig` (line 674), `processSub4SelectConfig`.
+
+Logic: if the component instance has a `subSelectFieldName` property set, use it; otherwise keep whatever `textField` was returned by `getInitSubSelectConfig()`. **No fallback to `'name'` or any other default.** When `getInitSubSelectConfig` returns no `textField` (as `MaterialRegisteredUnit` does for all 4 sub levels), `textField` remains `undefined` after this step.
+
+`updateSubFieldIns` (SubSelectUnion.js:511) then passes that `subSettings` object directly — `textField` stays `undefined`.
+
+In `AsyncControlElement.loadMetaData` (line 806):
+```javascript
+if (settings.idField && settings.textField) {
+    vm.loadModelMetaWrapper({ url: requestUrl });
+} else {
+    ServiceUtilityHelper.loadMetaRequest({ ... });  // simple [{id,text}] path
+}
+```
+Both must be truthy to take the model path. Without `textField`, the simple path is taken — which is correct for both `getSelectMap` responses (`[{id,text}]`) and other simple list responses.
+
+**Migration bug**: `useSubSelectUnion` added `textField: subApiConfig.textField ?? SELECT_FIELD_NAME.NAME` — the `?? SELECT_FIELD_NAME.NAME` default has no source in legacy. It made `textField` always truthy. Combined with `idField: subApiConfig.idField ?? 'uuid'` (same problem), both conditions were satisfied and `loadModelMetaWrapper` was always taken for sub-selects, breaking the simple response format.
+
+**Fix**: pass `idField`/`textField` only when explicitly set in the config — no defaults. The `metaOnly` conditional added earlier is also removed since it was papering over this root cause.
+
+**Files modified**
+- `IntelligentUI/src/components/control/useSubSelectUnion.ts` — removed `?? 'uuid'` and `?? SELECT_FIELD_NAME.NAME` defaults from sub-select `updateConfig` settings; replaced `metaOnly`-conditional block with simple pass-through of `idField`/`textField` only when present in config
+
+
+### Update — New UI i18n page-flow research (2026-11-27)
+
+Researched the current local IntelligentUI React implementation and compared it with existing work-migration i18n and migration documents. Traced manager bundle registration, root/item key configuration, Async editor/list rendering, process buttons, composite control labels, language switching, help loading, and remaining legacy paths. Verified resolver behavior with the installed i18next library and compared all 18 English/Chinese JSON pairs.
+
+- **Files modified** — /Users/I043125/work-migration/docs/MIGRATION_CONVERSATIONS.md: appended this research summary; preserved existing entries.
+- **Files created** — /Users/I043125/work-migration/docs/NEW_UI_I18N_PAGE_FLOW.md: consolidated implementation-based explanation with source links, flow diagram, existing-document assessment, confirmed gaps, locale parity counts, and validation scope.
+- **Files deleted** — None.
+
+No UI implementation files were modified. No application build, browser test, or backend integration test was run for this documentation-only task.
+
+
+### Update — Sub-selection i18n regression case study (2026-11-27)
+
+Compared MaterialRegisteredUnit, WarehouseAndAreaUnion, and useSubSelectUnion with the actual legacy Vue components/mixin, managers, page label context, reflective loader, and field renderer. Source-based runtime probes reproduced the missing labelValue and field-name fallback contracts, quantity visibility dependency, ignored warehouse override, and missing-key detection issue. An extracted hook callback probe verified current sub-select mapping settings and the omitted warehouse-area fieldList. The document distinguishes confirmed caption regressions from selection/lifecycle consequences requiring integrated validation.
+
+- **Files modified** — /Users/I043125/work-migration/docs/NEW_UI_I18N_PAGE_FLOW.md: added section 14 with legacy/new flows, concrete reproduced examples, resource/context and option-text analysis, proposed repair scope, and verification scenarios; linked it from the introduction.
+- **Files modified** — /Users/I043125/work-migration/docs/MIGRATION_CONVERSATIONS.md: appended this case-study summary, preserving existing entries.
+- **Files created** — None.
+- **Files deleted** — None.
+
+No legacy or new UI source was changed. No application build, browser test, or backend integration test was run; runtime probes used extracted source functions/classes with real locale resources and isolated dependency fixtures.
+
+
+### Update — Purchase Contract namespace examples (2026-11-30)
+
+- **Files modified** — /Users/I043125/work-migration/docs/NEW_UI_I18N_PAGE_FLOW.md: expanded the field-label example with five concrete cases and a nine-entry bundle/file/key/value table covering contract header/items, common controls, material labels, workflow confirmation, and party labels. Verified example text against both current locale trees.
+- **Files modified** — /Users/I043125/work-migration/docs/MIGRATION_CONVERSATIONS.md: appended this documentation update summary.
+- **Files created** — None.
+- **Files deleted** — None.
+
+Documentation-only update; no UI code changed. Verified the nine example translation keys and values from the actual JSON resources and checked Markdown code-fence/whitespace consistency.
+
+
+### Update — Warehouse base-select runtime fix implemented (2026-12-08)
+
+Fixed a reproduced settings failure: an options-only update could shadow the model-load callback in fieldMeta.settings, so warehouse selection stored the UUID without hydrating mapped fields. The original-source rendered regression confirms the callback received zero calls.
+
+- **Implementation files modified in IntelligentUI** — src/components/control/SelectField.tsx: preserve effective callbacks through partial updates, reconcile changed props, accept explicit empty settings, resolve init values relative to the bound model, avoid label-only metadata reloads, and reject stale metadata responses after selection/clear/unmount. src/components/control/useSubSelectUnion.ts: consolidate base settings, remove both injected handler adapters, clear old mapped base values on warehouse change, and report only current load failures. test/components/inboundDeliveryWarehouse.test.tsx: add six regressions for dropdown selection and settings/request lifecycle behavior.
+- **Documentation updated** — [warehouse review](warehouse-area-union-logic-review.md#follow-up-implementation--warehouse-base-selection-2026-12-08), [selection field-copy analysis](FIELD_COPY_AFTER_SELECTION_ANALYSIS.md#follow-up-fix--warehouse-base-callback-lost-during-settings-updates-2026-12-08), [shared union plan](SubSelectUnion_MIGRATION_PLAN.md#implemented-follow-up--base-selection-settings-2026-12-08), and this log. The [fix plan](plan-warehouse-base-select-runtime-fix.md) contains the detailed implementation results.
+- **Validation** — All 50 tests passed across seven files; TypeScript retained 201 existing diagnostics with no new diagnostics after line-number normalization. Applied-file hashes matched the tested copies and scoped git diff --check passed. HTTP was mocked; no live backend/browser test was run.
+- **Artifacts** — [patch](../outputs/2026-12-08_warehouse-base-select-runtime-fix/fix.patch), [manifest](../outputs/2026-12-08_warehouse-base-select-runtime-fix/manifest.json), and [validation record](../outputs/2026-12-08_warehouse-base-select-runtime-fix/validation.txt), with original/updated copies beside them. No application files were created or deleted by the fix.
+
+This follow-up records the implemented changes in the existing migration documents; it makes no additional application-code changes.
+
+### Update — Inbound/outbound delivery list field metadata parity (2026-12-08)
+
+Restored the legacy EMBEDLIST fields in both delivery list controllers: seven visible inbound columns and six outbound columns, preserving order, labels, field keys, widths, icons, and document reference metadata. Corrected delivery document types and dynamic related-document popover resolution. Audited and hardened the existing migration-tool path that copies legacy list metadata.
+
+- **Files modified** — /Users/I043125/work2/IntelligentUI/src/pages/logistics/inboundDelivery/InboundDeliveryListController.tsx and src/pages/logistics/outboundDelivery/OutboundDeliveryListController.tsx: replace Inquiry-template table fields with legacy delivery fields. src/components/page/AsyncEmbeddedListSection.tsx: resolve dynamic document types per row and load references through their managers. src/i18n/locales/en/logistics/InboundDelivery.json, src/i18n/locales/zh/logistics/InboundDelivery.json, src/i18n/locales/en/logistics/OutboundDelivery.json, and src/i18n/locales/zh/logistics/OutboundDelivery.json: add missing table-label keys.
+- **Files modified** — /Users/I043125/work-migration/migrationTools/ListControllerMigrator.java: preserve nested column metadata, parse delimiters in strings/comments correctly, convert reference IDs, and fail explicit unsuccessful page migrations. migrationTools/ImportRegistry.java: inject document factory namespace imports. migrationTools/MIGRATION_GUIDE.md: document legacy URL requirements and field preservation. docs/MIGRATION_CONVERSATIONS.md: record this update.
+- **Files created** — /Users/I043125/work2/IntelligentUI/test/controllers/deliveryListFieldMeta.test.ts: compare every column property with verbatim legacy fixtures and verify bilingual titles. test/components/deliveryListPopover.test.tsx: verify static/dynamic reference types and manager loaders. test/fixtures/legacyInboundDeliveryListFields.js and test/fixtures/legacyOutboundDeliveryListFields.js: legacy source arrays. test/fixtures/raw.d.ts: raw fixture module types.
+- **Files created** — /Users/I043125/work-migration/migrationTools/test/ListControllerMigratorTest.java: read-only legacy conversion, patch, import, and nested metadata checks. docs/delivery-list-field-meta-parity.md: comparison, tool findings, and known warehouse quick-view limitations. outputs/2026-12-08_delivery-list-field-meta/: prepared copies, guarded application scripts, compiled test classes, manifest, and validation records.
+- **Files deleted** — None.
+- **Validation** — 21 focused UI tests passed; all Java migration sources compiled and migration regression checks passed. TypeScript: 200 pre-existing diagnostics, no added diagnostics after normalization, one prior dynamic popover type error removed. Both repository whitespace checks passed; no live backend/browser test.
+
+Detailed findings: [delivery-list-field-meta-parity.md](delivery-list-field-meta-parity.md).
+
+### Update — Remove duplicate document-item quantity and unit fields (2026-12-10)
+
+Removed 14 standalone edit-field definitions (eight `amount` and six `refUnitName`) from the eight document item controllers using Material Control. Quantity and unit selection are supplied by `MaterialRegisteredUnit` and its `MaterialRegisteredUnitStandardFieldMeta`. Quality Inspection's inspection metrics retain their row break. Existing Material Control overrides, model properties, and list/popover quantity columns are preserved.
+
+- **Files modified in /Users/I043125/work2/IntelligentUI** — `src/pages/logistics/inboundDelivery/InboundItemController.tsx`, `src/pages/logistics/inquiry/InquiryMaterialItemController.tsx`, `src/pages/logistics/outboundDelivery/OutboundItemController.tsx`, `src/pages/logistics/purchaseRequest/PurchaseRequestMaterialItemController.tsx`, `src/pages/logistics/purchaseReturnOrder/PurchaseReturnMaterialItemController.tsx`, and `src/pages/logistics/warehouseStore/WarehouseStoreItemController.tsx`: remove duplicate quantity fields and hardcoded unit selectors. `src/pages/logistics/purchaseContract/PurchaseContractMaterialItemController.tsx`: remove duplicate quantity. `src/pages/logistics/qualityInspectOrder/QualityInspectMatItemController.tsx`: remove duplicate quantity and move its row break to `sampleAmount`.
+- **Files modified in /Users/I043125/work-migration** — `migrationTools/MIGRATION_GUIDE.md`: document shared control ownership and the Inquiry item template used by the copier. `docs/MIGRATION_CONVERSATIONS.md`: record this change and migration audit.
+- **Migration audit** — `PageModuleCopier` copies `InquiryMaterialItemController.tsx`, now cleaned, and derives optional sub-item controllers from the generated item controller. `EditorControllerMigrator` generically converts supplied legacy metadata; there is no dedicated generator for either standalone field. `ServiceManagerCopier` excludes legacy `getItemControlConfig`; its `amountLabel` definition is valid popover display metadata. No Java migration logic needed removal. Explicitly inlined legacy metadata must still be reviewed, as documented in the guide.
+- **Files created** — `outputs/2026-12-10_item-material-fields/`: preparation/application scripts, original and updated controller snapshots, hash manifest, scoped UI patch, and validation records.
+- **Files deleted** — None.
+- **Validation** — All 30 existing tests passed across `subSelectPostLoad`, `subSelectUnionHandle`, `asyncFieldLabels`, and `i18nConfig`. All eight prepared controllers parsed successfully and applied-file hashes match. A scan of all ten document-item controllers found no standalone `amount` or `refUnitName` definitions. Scoped UI and migration-document whitespace checks passed. No full build or live browser/backend check was run.
+
+#### Update log — 2026-12-10: Item status from backend metadata
+
+Compared the legacy managers' `getItemControlConfig` status fields and current backend controller mappings. Replaced seven hardcoded 1–8 option lists with disabled backend-driven selects. Quality Inspection already used metadata but pointed at a legacy-shaped manager URL with the wrong endpoint; its item controller now uses `qualityInspectOrder/getStatus`. The other seven item controllers use their document's `getStatusMap` endpoint, without `../` or `.html`. All eight use the document manager's status icon array, matching the React document-root configuration.
+
+- **Files modified in /Users/I043125/work2/IntelligentUI** — `src/pages/logistics/inboundDelivery/InboundItemController.tsx`, `src/pages/logistics/inquiry/InquiryMaterialItemController.tsx`, `src/pages/logistics/outboundDelivery/OutboundItemController.tsx`, `src/pages/logistics/purchaseContract/PurchaseContractMaterialItemController.tsx`, `src/pages/logistics/purchaseRequest/PurchaseRequestMaterialItemController.tsx`, `src/pages/logistics/purchaseReturnOrder/PurchaseReturnMaterialItemController.tsx`, and `src/pages/logistics/warehouseStore/WarehouseStoreItemController.tsx`: replace hardcoded status choices with current metadata URLs, disable editing, and configure status icons/help. `src/pages/logistics/qualityInspectOrder/QualityInspectMatItemController.tsx`: use the correct current endpoint and React icon settings.
+- **Files modified in /Users/I043125/work-migration** — `migrationTools/MIGRATION_GUIDE.md`: document backend-driven item status, URL conventions, and endpoint verification. `docs/MIGRATION_CONVERSATIONS.md`: record this update. The cleaned Inquiry item template is also the migration copier's source, so new copied controllers inherit metadata loading. The service-manager generator's legacy-shaped default URL still requires module-specific review; no Java logic changed.
+- **Files created** — `/Users/I043125/work2/IntelligentUI/test/components/documentItemStatus.test.tsx`: eight rendered regressions exercising real controllers, AsyncField, SelectField, and the metadata loader with mocked HTTP; verify endpoint, backend label for status 137, disabled state, and preserved form/model status. `outputs/2026-12-10_item-status-metadata/`: prepared snapshots, guarded application script, manifest, scoped patch, and validation record.
+- **Files deleted** — None.
+- **Validation** — Eight new rendered status tests and six existing `convertLegacyField` tests passed. Eighteen tests in the older `loadMetaRequestForSelect` suite failed because that function is not exported by the current helper; this task did not change the helper or that test file. All nine prepared TSX files parsed, applied hashes matched, prior quantity/unit removal remained intact, and scoped whitespace checks passed. No live backend/browser or full build check was run.
+
+### Update — Warehouse ID display in list search forms (2026-12-10)
+
+Confirmed and fixed the difference between InboundDeliveryList and OutboundDeliveryList/WarehouseStoreList: only the inbound controller owned a formRef and connected it to AsyncListPage. The warehouse union updated the model on all three pages, but its setFieldsValue call could not reach ProForm on the other two. Moved the form reference into the shared list controller and made AsyncListPage connect it automatically, preserving explicit prop priority.
+
+- **Files modified in /Users/I043125/work2/IntelligentUI** — `src/controllers/ServiceListController.ts`: provide a stable shared formRef. `src/components/page/AsyncListPage.tsx`: default to the parent controller's formRef and pass it to AsyncPage. `src/pages/logistics/inboundDelivery/InboundDeliveryListController.tsx`: inherit the shared reference instead of redeclaring it.
+- **Files modified in /Users/I043125/work-migration** — `docs/warehouse-area-union-logic-review.md`: append the page comparison, root cause, applied changes, and validation results requested by the user. `docs/MIGRATION_CONVERSATIONS.md`: record this update.
+- **Files created** — `/Users/I043125/work2/IntelligentUI/test/components/listWarehouseForm.test.tsx`: four rendered regressions for the actual inbound/outbound/warehouse-store page components and explicit form-reference priority. `outputs/2026-12-10_warehouse-list-form-ref/`: original/updated snapshots, guarded application script, SHA-256 manifest, patch, test/type-check logs, and validation record. `/private/tmp/warehouse-list-form-ref-20261210/`: isolated validation copy.
+- **Files deleted** — None.
+- **Validation** — Reproduced blank visible IDs on outbound and warehouse-store with correct backing-model IDs before the fix. All four new tests pass after the fix; six focused suites total 35 passing tests and one pre-existing inbound label-test failure, reproduced against the original code. TypeScript retains the same 202 existing diagnostics with none added. Scoped UI whitespace checks passed. HTTP was mocked; no live backend/browser verification.
+
+Detailed summary: [warehouse union review](warehouse-area-union-logic-review.md#follow-up-implementation--warehouse-id-missing-on-other-list-pages-2026-12-10).

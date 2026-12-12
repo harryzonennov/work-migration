@@ -1,5 +1,18 @@
 # SubSelectUnion Migration Plan
 
+
+## Current label contract (synchronized 2026-12-01)
+
+The hook and both controls are implemented. The remaining plan records the migration design; use this section and [the current i18n page flow](NEW_UI_I18N_PAGE_FLOW.md#14-special-case--sub-selection-i18n-regression) for the working caption process.
+
+- `MaterialRegisteredUnitController` gets its root config from `MaterialStockKeepUnitManager`; `WarehouseAndAreaUnionController` uses `WarehouseManager`. Managers register resources on import.
+- Constructors translate their templates with `ServiceUtilityHelper.resolveI18nKey` and merge caller labels. Field-meta methods supply literal `labelValue` where appropriate.
+- `useSubSelectUnion` assembles fields, wires selection, and applies `includedFieldMetaList` overrides. It does not call `getI18nConfig()` or normalize captions.
+- Wrappers pass the effective map and final metadata to `AsyncField`. It calls `ServiceUtilityHelper.resolveFieldMetaLabels(fields, { labelObject })` after the hook's merges, including inline `postFieldMeta`.
+- `ServiceEditController` uses the same method with `{ i18nConfig }`. Existing `fieldLabel` is retained; inputs receive the text through `resolvedLabel`/`fieldLabel`.
+
+Literal `labelValue` takes precedence, including empty strings. Caption keys and stored UUID/data fields remain separate choices. The final caption fix lives in the shared renderer/utility, not another translation pass in the hook. Rendered tests and a user runtime check confirmed the handoff.
+
 ## 1. What SubSelectUnion Does in Legacy
 
 `SubSelectUnion` (`admin/js/component/template/SubSelectUnion.js`) is the **framework base class**
@@ -236,7 +249,7 @@ All cascade framework logic lives here. No business logic.
 - `skuModalOpen` state + `<MaterialSKUModal>` render
 - `controller.onOpenSelector = () => setSkuModalOpen(true)` wiring
 - `useSubSelectUnion(controller, valueContent, { fnValueChange, pageMeta })` call
-- `includedFieldMetaList` merging (via existing `mergeFieldConfigure`)
+- Pass `includedFieldMetaList` through hook options; the hook performs the merge
 
 **New in `MaterialRegisteredUnitController`** to implement `SubSelectUnionConfig`:
 - `getSelectFieldMetaList()` — extract from current `getFieldMetaConfig()` (the base level fields)
@@ -289,7 +302,16 @@ All cascade framework logic lives here. No business logic.
 | `getSubModuleUpdatedKeyValue` registered-product override | Hook calls `config.getSubModuleUpdatedKeyValue?.(model) ?? model.uuid` |
 | `fieldKey !== fieldName` split (e.g. `fieldName:'refWarehouseName'`, `fieldKey:'refWarehouseUUID'`) | Each child's `getSelectFieldMetaList()` already returns the correct `fieldKey`; hook wires `postLoadHandleModule` on the settings of the field whose `fieldName` or `fieldKey` matches `getBaseKeyFieldName()` |
 | `mapTo` field linking | **Not ported** — requires AsyncField-level support not yet built; leave as `// TODO: mapTo` |
-| `processInputParas` / `includedFieldMetaList` | Already handled by existing `mergeFieldConfigure` in each React wrapper; stays there |
+| `processInputParas` / `includedFieldMetaList` | The shared hook calls `mergeFieldConfigure` before `AsyncField` resolves the final captions |
 | `searchBaseBySelector` / modal | Child provides `onOpenSelector` callback; hook calls it when the magnifying-glass `popupConfigure.postActionMethod` fires (passed through `popupConfigure.postActionMethod: () => config.onOpenSelector?.()` in the base select field meta) |
 | `postUpdate` triggered by page data | Hook exposes `postUpdate()`; each wrapper calls it from a `useEffect` on the relevant UUID field, same as today |
 | `fnSetInitKey` / auto-init first item | Hook sets `initValue` from `valueContent[keyFieldName]` on each select settings object, which `SelectField` uses to pre-select the stored value on load |
+
+
+## Implemented follow-up — base selection settings (2026-12-08)
+
+The original migration plan above is historical. The current hook uses one getBaseSelectSettings helper for initial metadata and postUpdate, with postLoadHandleModule pointing to handleBaseChange. The redundant injected base handler adapters were removed; the generated select handler forwards the UUID and the hook owns model loading. The hook also clears old mapped warehouse values on warehouse change and reports only current base-load failures.
+
+SelectField now preserves callbacks when merging partial settings, reconciles newer props, accepts explicitly empty settings, and guards metadata responses after selection, clearing, or unmount. Label-only option updates do not reload metadata. The new rendered callback regression fails against the original source and passes against the fix.
+
+See the [warehouse implementation record](warehouse-area-union-logic-review.md#follow-up-implementation--warehouse-base-selection-2026-12-08) for the three changed files and validation: 50 tests passed, no new TypeScript diagnostics, and applied-file hashes matched the tested artifacts.

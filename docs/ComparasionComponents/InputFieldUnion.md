@@ -23,6 +23,15 @@ identical members between legacy and new UI are omitted.
 | `resolvedLabel` | — | `string` | **New only** | Pre-resolved i18n label passed from parent; legacy resolved labels inside the template |
 | `namePath` | — | `string \| string[]` | **New only** | ProForm field path for nested data binding; derived variables `fieldNameOrPath` and `fieldRules` are also new and passed to sub-components |
 
+
+### Working label handoff (2026-12-01)
+
+`ServiceEditController` and `AsyncField` call `ServiceUtilityHelper.resolveFieldMetaLabels`. It converts literal `labelValue`, existing captions, label-map keys, or manager-config lookups into `fieldLabel`, and processes inline `postFieldMeta` without mutating caller metadata.
+
+`InputFieldUnion` consumes `resolvedLabel ?? fieldMeta.fieldLabel` and forwards it as the input's `fieldLabel`/ProForm `label`. Empty strings remain empty. Material and warehouse controls share the normal page caption handoff through their inner `AsyncField`.
+
+See [the current i18n page flow](../NEW_UI_I18N_PAGE_FLOW.md#14-special-case--sub-selection-i18n-regression) for precedence and rendered regression coverage.
+
 ### Computed Properties
 
 | Computed | Legacy | New | Status | Notes |
